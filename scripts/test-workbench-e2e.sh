@@ -64,10 +64,18 @@ cleanup() {
     wait "${server_pid}" 2>/dev/null || true
   fi
   if [[ -n "${chromium_pid}" ]]; then
-    kill "${chromium_pid}" 2>/dev/null || true
+    kill -- "-${chromium_pid}" 2>/dev/null || true
     wait "${chromium_pid}" 2>/dev/null || true
   fi
-  rm -rf "${profile_dir}"
+  # Chromium helpers can finish profile writes just after their parent exits.
+  for _ in {1..20}; do
+    if rm -rf -- "${profile_dir}" 2>/dev/null; then
+      return
+    fi
+    sleep 0.1
+  done
+  echo "Could not remove isolated browser profile: ${profile_dir}" >&2
+  return 1
 }
 trap cleanup EXIT
 
@@ -118,7 +126,7 @@ fi
 
 database_name="mirabile-workbench-e2e-$(date +%s)-${debug_port}"
 url="http://127.0.0.1:${server_port}/?mirabileAutomation=1&database=${database_name}"
-"${chromium_bin}" \
+setsid "${chromium_bin}" \
   --headless=new \
   --no-sandbox \
   --disable-gpu \

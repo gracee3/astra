@@ -11,7 +11,7 @@
     {"command": "wait", "timeout": 30},
     {"command": "execute", "source": "test", "request": {"action": {"action": "open_workspace", "resource_id": "${workspace}"}}},
     {"command": "wait", "timeout": 30},
-    {"command": "execute", "source": "test", "request": {"action": {"action": "resolve_workspace_switch", "resolution": "discard_and_switch"}}},
+    {"command": "snapshot", "expect": {"value.workspace.resource_id": "${workspace}", "value.workspace.dirty": false, "value.workspace.switch_reasons": []}},
     {"command": "wait", "timeout": 30},
     {"command": "execute", "source": "test", "request": {"action": {"action": "set_active_view", "view_id": "${biwheel}"}}},
     {"command": "wait", "timeout": 30},

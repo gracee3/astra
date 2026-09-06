@@ -59,8 +59,20 @@ The updated composition journey passed.
 Reproduce the full gate on this host with:
 
 ```sh
-MIRABILE_CHROMIUM_USE_DEV_SHM=1 ./scripts/verify.sh
+mkdir -p target/browser-tmp
+TMPDIR="$PWD/target/browser-tmp" MIRABILE_CHROMIUM_USE_DEV_SHM=1 ./scripts/verify.sh
 ```
 
 Generated logs are under `target/charts-wheel-settings-verification/`. The PR verification
 record carries the final exact-commit outcome; no full-gate success is asserted here.
+
+The shared-memory rerun passed professional-wheel control at 1366x768, 1920x1080, and
+800x900, plus the 1920x1080 live workflow. `/tmp` then reached 100% and Chromium could not
+open its profile quota database. Placing the isolated profile on the repository filesystem
+with `TMPDIR` as well as using shared memory resolved the 1366x768 live-workflow retry.
+The live-workflow reload scenario now also asserts clean remembered recovery instead of
+issuing a discard action when there is no pending switch.
+
+Browser cleanup now terminates the dedicated Chromium process group and briefly retries
+removal of its own isolated profile to avoid racing helper writes. The updated 1366x768
+live-workflow scenario and cleanup completed with exit status zero.
