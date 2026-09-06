@@ -12,6 +12,13 @@ where
     C: CalculationRuntime,
 {
     pub(super) async fn hydrate(&self) -> AppResult<HydratedState> {
+        if self.startup_policy == StartupPolicy::DevelopmentPair {
+            crate::development_fixture::initialize(&self.repository)
+                .await
+                .map_err(|error| {
+                    initialization_error("Could not initialize the development fixture", &error)
+                })?;
+        }
         let heads = self.repository.list_heads(None).await.map_err(|error| {
             initialization_error("Could not load canonical resource heads", &error)
         })?;
@@ -26,7 +33,23 @@ where
         }
         self.hydrate_pinned_revisions(&mut catalog).await?;
 
-        let (workspace, session) = self.startup_session(&catalog)?;
+        let mut preferences =
+            self.repository.load_preferences().await.map_err(|error| {
+                initialization_error("Could not load local preferences", &error)
+            })?;
+        preferences.retain_charts(|id| catalog.chart_definition(id).is_some());
+        let remembered = preferences
+            .last_workspace
+            .filter(|id| catalog.workspace(*id).is_some());
+        let (workspace, session) = if matches!(
+            self.startup_policy,
+            StartupPolicy::RestorePreviousSession | StartupPolicy::DevelopmentPair
+        ) && let Some(remembered) = remembered
+        {
+            Self::saved_startup_session(&catalog, remembered)?
+        } else {
+            self.startup_session(&catalog)?
+        };
         session.document.domain_validate().map_err(|error| {
             AppError::new(
                 AppErrorKind::Initialization,
@@ -40,6 +63,7 @@ where
             )
         })?;
         Ok(HydratedState {
+            preferences,
             catalog,
             workspace,
             session,
@@ -61,7 +85,16 @@ where
         match policy {
             StartupPolicy::CurrentTransits | StartupPolicy::RestorePreviousSession => Ok((
                 None,
-                current_transits_session((self.clock)(), self.startup_calculation_profile),
+                current_transits_session(self.now(), self.startup_calculation_profile),
+            )),
+            StartupPolicy::DevelopmentPair => Ok((
+                None,
+                crate::development_fixture::session(
+                    self.now(),
+                    catalog
+                        .chart_definition(crate::development_fixture::emmy_definition_id())
+                        .is_some(),
+                ),
             )),
             StartupPolicy::BlankWorkspace => Ok((None, blank_workspace_session())),
             StartupPolicy::OpenWorkspace(id) => Self::saved_startup_session(catalog, id),

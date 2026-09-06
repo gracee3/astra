@@ -176,6 +176,16 @@ impl SaveFailureRepository {
 
 #[async_trait(?Send)]
 impl ResourceRepository for SaveFailureRepository {
+    async fn load_preferences(&self) -> Result<mirabile_store::LocalPreferences, RepositoryError> {
+        self.inner.load_preferences().await
+    }
+    async fn save_preferences(
+        &self,
+        preferences: &mirabile_store::LocalPreferences,
+    ) -> Result<(), RepositoryError> {
+        self.inner.save_preferences(preferences).await
+    }
+
     async fn create(&self, resource: CanonicalResource) -> Result<(), RepositoryError> {
         self.inner.create(resource).await
     }
@@ -3746,4 +3756,540 @@ fn initialization_hydrates_pinned_history_and_projects_true_binding_sources() {
             .get(),
         2
     );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn working_time_steps_accumulate_without_writing_sources_and_round_trip_workspace() {
+    use mirabile_core::{ChartSlotId, StepDirection, TimeInterval};
+    let repository = MemoryRepository::default();
+    for resource in demo_resources() {
+        block_on(repository.create(resource)).unwrap();
+    }
+    let application = RealApplication::with_repository_and_policy(
+        repository.clone(),
+        StartupPolicy::OpenWorkspace(demo_ids().workspace),
+    );
+    ready(&application);
+    let opened = block_on(application.dispatch(AppIntent::OpenChart {
+        definition_id: demo_ids().chart_definition_b,
+    }))
+    .unwrap();
+    let opened = settle(&application, opened);
+    let outer_saved = opened
+        .workspace
+        .charts
+        .iter()
+        .find(|chart| chart.instance_id != demo_ids().chart_instance_a)
+        .unwrap()
+        .instance_id;
+    let created = block_on(application.dispatch(AppIntent::CreateWheelView {
+        title: "Pair".into(),
+        radix: demo_ids().chart_instance_a,
+        comparison: Some(outer_saved),
+    }))
+    .unwrap();
+    let created = settle(&application, created);
+    let view_id = created.active_view.unwrap().view_id;
+    let inner = ChartSlotId::new("radix").unwrap();
+    let outer = ChartSlotId::new("comparison").unwrap();
+    let inner_key = application.state.borrow().views[&view_id].last_slot_keys[&inner].clone();
+    let source_before = block_on(repository.get_head(demo_ids().chart_record_b)).unwrap();
+    let step = || AppIntent::StepChartTime {
+        view_id,
+        slot: outer.clone(),
+        interval: TimeInterval::Day,
+        direction: StepDirection::Forward,
+    };
+    block_on(application.dispatch(step())).unwrap();
+    let twice = block_on(application.dispatch(step())).unwrap();
+    let twice = settle(&application, twice);
+    assert!(twice.active_view.unwrap().scene.is_some());
+    assert_eq!(
+        application.state.borrow().views[&view_id].last_slot_keys[&inner],
+        inner_key
+    );
+    let snapshot = application
+        .state
+        .borrow()
+        .session()
+        .unwrap()
+        .document
+        .clone();
+    let view = snapshot
+        .views
+        .iter()
+        .find(|view| view.id == view_id)
+        .unwrap();
+    assert_eq!(view.charts[&inner], demo_ids().chart_instance_a);
+    let working = snapshot.working_charts.get(&view.charts[&outer]).unwrap();
+    assert_eq!(
+        working.source_definition,
+        Some(demo_ids().chart_definition_b)
+    );
+    let source_record = application
+        .state
+        .borrow()
+        .catalog
+        .chart_record(demo_ids().chart_record_b)
+        .unwrap()
+        .payload
+        .clone();
+    let once = mirabile_core::step_time(
+        &source_record.time,
+        TimeInterval::Day,
+        StepDirection::Forward,
+    )
+    .unwrap();
+    assert_eq!(
+        working.record.time,
+        mirabile_core::step_time(&once, TimeInterval::Day, StepDirection::Forward).unwrap()
+    );
+    assert_eq!(
+        block_on(repository.get_head(demo_ids().chart_record_b)).unwrap(),
+        source_before
+    );
+    let saved = block_on(application.dispatch(AppIntent::SaveWorkspace)).unwrap();
+    settle(&application, saved);
+    let reopened = RealApplication::with_repository_and_policy(
+        repository,
+        StartupPolicy::OpenWorkspace(demo_ids().workspace),
+    );
+    ready(&reopened);
+    assert_eq!(
+        reopened.state.borrow().session().unwrap().document,
+        snapshot
+    );
+    let reset = block_on(application.dispatch(AppIntent::ResetWorkingChart {
+        view_id,
+        slot: outer.clone(),
+    }))
+    .unwrap();
+    settle(&application, reset);
+    let state = application.state.borrow();
+    let assigned = state
+        .session()
+        .unwrap()
+        .effective_chart_assignment(view_id, &outer)
+        .unwrap();
+    assert_eq!(
+        state
+            .session()
+            .unwrap()
+            .document
+            .chart_instances
+            .iter()
+            .find(|chart| chart.instance_id == assigned)
+            .unwrap()
+            .definition,
+        demo_ids().chart_definition_b
+    );
+}
+
+#[cfg(feature = "xalen-backend")]
+#[test]
+fn development_pair_calculates_two_slots_and_single_retains_the_outer_snapshot() {
+    use mirabile_core::{ChartSlotId, TimeZoneAssertion};
+    let repository = MemoryRepository::default();
+    let application =
+        RealApplication::with_xalen_backend_and_policy(repository, StartupPolicy::DevelopmentPair);
+    let pair = ready(&application);
+    let view = pair.active_view.unwrap();
+    assert_eq!(view.slots.len(), 2);
+    assert!(matches!(view.computation, ViewComputationState::Fresh));
+    let before = application
+        .state
+        .borrow()
+        .session()
+        .unwrap()
+        .document
+        .clone();
+    let now = before.working_charts.values().next().unwrap();
+    assert_eq!(
+        now.record.location.as_ref().unwrap().display_name,
+        "Washington, DC"
+    );
+    assert_eq!(now.record.time.zone, TimeZoneAssertion::UniversalTime);
+    let outer = ChartSlotId::new("comparison").unwrap();
+    let snapshot = before.views[0].charts[&outer];
+    let single = block_on(application.dispatch(AppIntent::SetCompositionMode {
+        view_id: view.view_id,
+        biwheel: false,
+    }))
+    .unwrap();
+    let single = settle(&application, single);
+    assert!(matches!(
+        single.active_view.unwrap().computation,
+        ViewComputationState::Fresh
+    ));
+    assert!(
+        application.state.borrow().views[&view.view_id]
+            .multi
+            .is_none()
+    );
+    assert_eq!(
+        application.state.borrow().session().unwrap().document.views[0].charts[&outer],
+        snapshot
+    );
+    let pair_again = block_on(application.dispatch(AppIntent::SetCompositionMode {
+        view_id: view.view_id,
+        biwheel: true,
+    }))
+    .unwrap();
+    let pair_again = settle(&application, pair_again);
+    assert!(matches!(
+        pair_again.active_view.unwrap().computation,
+        ViewComputationState::Fresh
+    ));
+    assert_eq!(
+        application
+            .state
+            .borrow()
+            .session()
+            .unwrap()
+            .document
+            .working_charts,
+        before.working_charts
+    );
+}
+
+#[test]
+fn favorites_recent_and_workspace_recovery_use_typed_local_preferences() {
+    let repository = MemoryRepository::default();
+    for resource in demo_resources() {
+        block_on(repository.create(resource)).unwrap();
+    }
+    let application = RealApplication::with_repository_and_policy(
+        repository.clone(),
+        StartupPolicy::OpenWorkspace(demo_ids().workspace),
+    );
+    ready(&application);
+    let favorite = block_on(application.dispatch(AppIntent::SetChartFavorite {
+        definition_id: demo_ids().chart_definition_b,
+        favorite: true,
+    }))
+    .unwrap();
+    assert!(
+        favorite
+            .local_preferences
+            .favorites
+            .contains(&demo_ids().chart_definition_b)
+    );
+    let selected = block_on(application.dispatch(AppIntent::OpenChart {
+        definition_id: demo_ids().chart_definition_b,
+    }))
+    .unwrap();
+    settle(&application, selected);
+    let preferences = block_on(repository.load_preferences()).unwrap();
+    assert_eq!(
+        preferences.recent_charts,
+        vec![demo_ids().chart_definition_b]
+    );
+    assert_eq!(preferences.last_workspace, Some(demo_ids().workspace));
+    let reopened = RealApplication::with_repository(repository);
+    let recovered = ready(&reopened);
+    assert_eq!(recovered.local_preferences, preferences);
+    assert_eq!(recovered.workspace.title, "Mirabile Workspace");
+}
+
+#[cfg(feature = "xalen-backend")]
+#[test]
+fn product_slot_editing_recovers_originals_and_saves_to_destination() {
+    use crate::ProductAction;
+    let application = RealApplication::with_xalen_backend_and_policy(
+        MemoryRepository::default(),
+        StartupPolicy::DevelopmentPair,
+    )
+    .with_fixed_clock(1_788_609_600_000);
+    let initial = ready(&application);
+    let inner = initial.product.slots[0].clone();
+    let outer = initial.product.slots[1].clone();
+    let dispatch = |intent| {
+        settle(
+            &application,
+            block_on(application.dispatch(intent)).unwrap(),
+        )
+    };
+    let preview = dispatch(AppIntent::Product(ProductAction::BeginEditor {
+        view_id: outer.view_id,
+        slot: outer.slot.clone(),
+        edit: false,
+    }));
+    assert_eq!(preview.product.editor_slot, Some(outer.slot.clone()));
+    assert_ne!(preview.product.slots[1].instance_id, outer.instance_id);
+    assert_eq!(preview.product.slots[0], inner);
+    assert!(matches!(
+        preview.active_view.unwrap().computation,
+        ViewComputationState::Fresh
+    ));
+    assert!(block_on(application.dispatch(AppIntent::SaveWorkspace)).is_err());
+    let canceled = dispatch(AppIntent::CancelChartEditor);
+    assert_eq!(canceled.product.slots[1], outer);
+    assert_eq!(canceled.workspace.active_chart, Some(outer.instance_id));
+    dispatch(AppIntent::Product(ProductAction::BeginEditor {
+        view_id: outer.view_id,
+        slot: outer.slot.clone(),
+        edit: true,
+    }));
+    dispatch(AppIntent::ApplyChartMutation(ChartMutation::SetTitle(
+        "Working edit".into(),
+    )));
+    let edited = dispatch(AppIntent::SaveChartEditor);
+    assert_eq!(edited.product.slots[1].instance_id, outer.instance_id);
+    assert_eq!(edited.product.slots[1].title, "Working edit");
+    assert!(edited.product.slots[1].working);
+    dispatch(AppIntent::Product(ProductAction::BeginEditor {
+        view_id: outer.view_id,
+        slot: outer.slot.clone(),
+        edit: false,
+    }));
+    dispatch(AppIntent::ApplyChartMutation(ChartMutation::SetTitle(
+        "Library addition".into(),
+    )));
+    let saved = dispatch(AppIntent::SaveChartEditor);
+    assert!(!saved.product.slots[1].working);
+    assert_eq!(saved.product.slots[1].title, "Library addition");
+    assert_eq!(saved.product.slots[0], inner);
+    dispatch(AppIntent::Product(ProductAction::BeginEditor {
+        view_id: inner.view_id,
+        slot: inner.slot.clone(),
+        edit: true,
+    }));
+    dispatch(AppIntent::ApplyChartMutation(ChartMutation::SetTitle(
+        "Unsaved Emmy".into(),
+    )));
+    let restored = dispatch(AppIntent::CancelChartEditor);
+    assert_eq!(restored.product.slots[0], inner);
+    assert!(
+        block_on(
+            application.dispatch(AppIntent::Product(ProductAction::SelectChart {
+                view_id: inner.view_id,
+                slot: outer.slot,
+                definition_id: inner.source_definition.unwrap(),
+            }))
+        )
+        .is_err()
+    );
+}
+
+#[cfg(feature = "xalen-backend")]
+#[test]
+fn product_aspect_membership_is_independent_of_display_and_survives_reload() {
+    let repository = MemoryRepository::default();
+    let application = RealApplication::with_xalen_backend_and_policy(
+        repository.clone(),
+        StartupPolicy::DevelopmentPair,
+    )
+    .with_fixed_clock(1_788_609_600_000);
+    let initial = ready(&application);
+    let outer = initial.product.slots[1].clone();
+    let dispatch = |intent| {
+        settle(
+            &application,
+            block_on(application.dispatch(intent)).unwrap(),
+        )
+    };
+    let membership = initial
+        .product
+        .aspect_points
+        .iter()
+        .cloned()
+        .map(|point| (point, false))
+        .collect();
+    let changed = dispatch(AppIntent::ApplyViewDisplayPatch {
+        view_id: outer.view_id,
+        patch: crate::ViewDisplayPatchV1 {
+            aspect_membership: [(outer.slot.to_string(), membership)].into(),
+            ..Default::default()
+        },
+    });
+    assert!(changed.product.slots[1].aspected_points.is_empty());
+    assert_eq!(
+        initial.active_view.as_ref().unwrap().display.slots,
+        changed.active_view.as_ref().unwrap().display.slots
+    );
+    assert!(
+        changed
+            .active_view
+            .as_ref()
+            .unwrap()
+            .scene
+            .as_ref()
+            .unwrap()
+            .aspects
+            .is_empty()
+    );
+    assert_eq!(
+        changed.product.slots[0].calculation_key,
+        initial.product.slots[0].calculation_key
+    );
+    let saved = dispatch(AppIntent::SaveWorkspace);
+    let reopened =
+        RealApplication::with_xalen_backend_and_policy(repository, StartupPolicy::DevelopmentPair)
+            .with_fixed_clock(1_999_999_999_000);
+    let reopened = ready(&reopened);
+    assert_eq!(saved.product, reopened.product);
+}
+
+#[cfg(feature = "xalen-backend")]
+#[test]
+fn product_can_expand_a_saved_single_working_wheel_without_seed_recreation() {
+    let repository = MemoryRepository::default();
+    let document = crate::development_fixture::session(1_788_609_600_000, false).document;
+    let workspace = ResourceEnvelope::new(
+        "Saved single wheel",
+        document,
+        Timestamp::from_unix_millis(0),
+    );
+    let id = workspace.id;
+    block_on(repository.create(CanonicalResource::WorkspaceDocument(workspace))).unwrap();
+    let application = RealApplication::with_xalen_backend_and_policy(
+        repository,
+        StartupPolicy::OpenWorkspace(id),
+    )
+    .with_fixed_clock(1_788_696_000_000);
+    let initial = ready(&application);
+    assert_eq!(initial.product.slots.len(), 1);
+    let inner = initial.product.slots[0].clone();
+    let expanded = settle(
+        &application,
+        block_on(application.dispatch(AppIntent::SetCompositionMode {
+            view_id: inner.view_id,
+            biwheel: true,
+        }))
+        .unwrap(),
+    );
+    assert_eq!(expanded.product.slots.len(), 2);
+    assert_eq!(expanded.product.slots[0].record, inner.record);
+    assert_ne!(
+        expanded.product.slots[0].instance_id,
+        expanded.product.slots[1].instance_id
+    );
+    assert_ne!(
+        expanded.product.slots[0].record.time,
+        expanded.product.slots[1].record.time
+    );
+    assert!(expanded.library.charts.is_empty());
+    assert!(matches!(
+        expanded.active_view.unwrap().computation,
+        ViewComputationState::Fresh
+    ));
+}
+
+#[test]
+fn deleted_favorites_and_recent_selections_disappear_on_recovery() {
+    let repository = MemoryRepository::default();
+    for resource in demo_resources() {
+        block_on(repository.create(resource)).unwrap();
+    }
+    let application = RealApplication::with_repository(repository.clone());
+    ready(&application);
+    let id = demo_ids().chart_definition_b;
+    block_on(application.dispatch(AppIntent::SetChartFavorite {
+        definition_id: id,
+        favorite: true,
+    }))
+    .unwrap();
+    let selected =
+        block_on(application.dispatch(AppIntent::OpenChart { definition_id: id })).unwrap();
+    settle(&application, selected);
+    block_on(repository.delete(id, Revision::INITIAL, Timestamp::from_unix_millis(999))).unwrap();
+    let recovered = ready(&RealApplication::with_repository(repository));
+    assert!(!recovered.local_preferences.favorites.contains(&id));
+    assert!(!recovered.local_preferences.recent_charts.contains(&id));
+    assert!(
+        !recovered
+            .library
+            .charts
+            .iter()
+            .any(|chart| chart.definition_id == id)
+    );
+}
+
+#[cfg(feature = "xalen-backend")]
+#[test]
+fn product_worker_failure_is_atomic_and_rapid_steps_reject_stale_results() {
+    use mirabile_core::{StepDirection, TimeInterval};
+    let mut runtime = ControlledCalculationRuntime::new();
+    runtime.descriptor = XalenBackend.descriptor();
+    let application = RealApplication::with_runtime_and_policy(
+        MemoryRepository::default(),
+        runtime.clone(),
+        StartupPolicy::DevelopmentPair,
+    )
+    .with_fixed_clock(1_788_609_600_000);
+    let complete = |request: &CalculationWorkerRequest| {
+        runtime
+            .inbox
+            .push(Ok(mirabile_engine::execute_calculation_request(
+                &XalenBackend,
+                request.clone(),
+            )));
+    };
+    let loading = block_on(application.initialize()).unwrap();
+    assert_eq!(runtime.submitted().len(), 2);
+    for request in runtime.submitted() {
+        complete(&request);
+    }
+    let initial = settle(&application, loading);
+    let scene = initial.active_view.as_ref().unwrap().scene.clone();
+    let inner = initial.product.slots[0].clone();
+    let outer = initial.product.slots[1].clone();
+    application.state.borrow_mut().cache.clear();
+    let count = runtime.submitted().len();
+    let refreshing = block_on(application.dispatch(AppIntent::RefreshActiveView)).unwrap();
+    let requests = runtime.submitted()[count..].to_vec();
+    assert_eq!(requests.len(), 2);
+    complete(&requests[0]);
+    let partial = block_on(application.wait_for_update(refreshing.version)).unwrap();
+    assert_eq!(partial.active_view.as_ref().unwrap().scene, scene);
+    assert!(matches!(
+        partial.active_view.as_ref().unwrap().computation,
+        ViewComputationState::Refreshing
+    ));
+    runtime.complete_failure(&requests[1], "Outer Worker failed");
+    let failed = settle(&application, partial);
+    assert_eq!(failed.active_view.as_ref().unwrap().scene, scene);
+    assert!(matches!(
+        failed.active_view.unwrap().computation,
+        ViewComputationState::Failed(_)
+    ));
+    let count = runtime.submitted().len();
+    let retry = block_on(application.dispatch(AppIntent::RefreshActiveView)).unwrap();
+    for request in &runtime.submitted()[count..] {
+        complete(request);
+    }
+    let retry = settle(&application, retry);
+    assert_eq!(retry.active_view.as_ref().unwrap().scene, scene);
+    let step = || AppIntent::StepChartTime {
+        view_id: outer.view_id,
+        slot: outer.slot.clone(),
+        interval: TimeInterval::Day,
+        direction: StepDirection::Forward,
+    };
+    block_on(application.dispatch(step())).unwrap();
+    let old = runtime.submitted().last().unwrap().clone();
+    let newer = block_on(application.dispatch(step())).unwrap();
+    let new = runtime.submitted().last().unwrap().clone();
+    assert_ne!(old.calc_key, new.calc_key);
+    complete(&new);
+    let fresh = settle(&application, newer);
+    assert_eq!(fresh.product.slots[0].record, inner.record);
+    assert_eq!(
+        fresh.product.slots[0].calculation_key,
+        inner.calculation_key
+    );
+    assert_eq!(
+        fresh.product.slots[1].record.time.civil_datetime.date.day(),
+        7
+    );
+    application
+        .accept_worker_result(mirabile_engine::execute_calculation_request(
+            &XalenBackend,
+            old,
+        ))
+        .unwrap();
+    let after = block_on(application.snapshot()).unwrap();
+    assert_eq!(after.version, fresh.version);
+    assert_eq!(after.active_view, fresh.active_view);
 }

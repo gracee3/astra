@@ -58,12 +58,14 @@ mod configuration;
 mod deletion;
 mod editing;
 mod hydration;
+mod product;
 mod projection;
 mod resource_editing;
 mod state;
 #[cfg(test)]
 mod tests;
 mod validation;
+mod working_charts;
 mod workspace;
 
 use catalog::{BoundPayload, Catalog, resolve_typed_binding};
@@ -79,6 +81,7 @@ pub struct RealApplication<R, C = InlineCalculationRuntime<DeterministicBackend>
     startup_policy: StartupPolicy,
     startup_calculation_profile: StartupCalculationProfile,
     clock: Clock,
+    fixed_clock: Option<i64>,
     runtime_receive_gate: Mutex<()>,
     state: RefCell<RealState>,
 }
@@ -136,6 +139,15 @@ where
         )
     }
 
+    pub fn with_fixed_clock(mut self, unix_millis: i64) -> Self {
+        self.fixed_clock = Some(unix_millis);
+        self
+    }
+
+    fn now(&self) -> i64 {
+        self.fixed_clock.unwrap_or_else(self.clock)
+    }
+
     fn with_runtime_startup_profile_and_clock(
         repository: R,
         runtime: C,
@@ -159,6 +171,7 @@ where
             startup_policy,
             startup_calculation_profile,
             clock,
+            fixed_clock: None,
             runtime_receive_gate: Mutex::new(()),
             state: RefCell::new(RealState::default()),
         }
@@ -221,6 +234,16 @@ impl IndexedDbRepositorySource {
 #[cfg(target_arch = "wasm32")]
 #[async_trait(?Send)]
 impl ResourceRepository for IndexedDbRepositorySource {
+    async fn load_preferences(&self) -> Result<mirabile_store::LocalPreferences, RepositoryError> {
+        self.acquire().await?.load_preferences().await
+    }
+    async fn save_preferences(
+        &self,
+        preferences: &mirabile_store::LocalPreferences,
+    ) -> Result<(), RepositoryError> {
+        self.acquire().await?.save_preferences(preferences).await
+    }
+
     async fn create(&self, resource: CanonicalResource) -> Result<(), RepositoryError> {
         self.acquire().await?.create(resource).await
     }
@@ -334,8 +357,14 @@ impl RealApplication<IndexedDbRepositorySource, crate::WorkerCalculationRuntime>
         )
     }
 
+    pub fn indexed_db_product(database_name: impl Into<String>) -> Self {
+        let mut application = Self::indexed_db(database_name);
+        application.startup_policy = StartupPolicy::DevelopmentPair;
+        application
+    }
+
     pub fn browser_default() -> Self {
-        Self::indexed_db(DEFAULT_INDEXED_DB_NAME)
+        Self::indexed_db_product(DEFAULT_INDEXED_DB_NAME)
     }
 }
 
@@ -353,6 +382,7 @@ where
         match self.hydrate().await {
             Ok(hydrated) => {
                 let mut state = self.state.borrow_mut();
+                state.preferences = hydrated.preferences;
                 state.catalog = hydrated.catalog;
                 state.session = Some(hydrated.session);
                 state.workspace = hydrated.workspace;
@@ -404,7 +434,82 @@ where
             ));
         }
 
+        let recent_chart = match &intent {
+            AppIntent::OpenChart { definition_id } => Some(*definition_id),
+            _ => None,
+        };
         match intent {
+            AppIntent::Product(action) => match action {
+                crate::ProductAction::SelectChart {
+                    view_id,
+                    slot,
+                    definition_id,
+                } => {
+                    self.select_product_chart(view_id, slot, definition_id)?;
+                    self.remember_preferences(Some(definition_id)).await?;
+                }
+                crate::ProductAction::BeginEditor {
+                    view_id,
+                    slot,
+                    edit,
+                } => self.begin_slot_editor(view_id, slot, edit)?,
+                crate::ProductAction::CastNow { view_id, slot } => {
+                    self.cast_product_now(view_id, slot)?;
+                }
+                crate::ProductAction::SetTimeTarget(slot) => {
+                    let mut state = self.state.borrow_mut();
+                    if !state
+                        .product_read_model()
+                        .slots
+                        .iter()
+                        .any(|candidate| candidate.active && candidate.slot == slot)
+                    {
+                        return Err(AppError::new(
+                            AppErrorKind::InvalidIntent,
+                            "Choose an active time target",
+                        ));
+                    }
+                    state.time_target = Some(slot);
+                    state.advance()?;
+                }
+                crate::ProductAction::SetCalculation {
+                    view_id,
+                    slot,
+                    calculation,
+                } => self.change_working_chart(view_id, slot, |chart| {
+                    chart.calculation = calculation;
+                    Ok(())
+                })?,
+            },
+            AppIntent::SetChartFavorite {
+                definition_id,
+                favorite,
+            } => self.set_chart_favorite(definition_id, favorite).await?,
+            AppIntent::SetCompositionMode { view_id, biwheel } => {
+                self.set_composition_mode(view_id, biwheel)?;
+            }
+            AppIntent::StepChartTime {
+                view_id,
+                slot,
+                interval,
+                direction,
+            } => self.step_chart_time(view_id, slot, interval, direction)?,
+            AppIntent::ChartNow { view_id, slot } => self.chart_now(view_id, slot)?,
+            AppIntent::ResetWorkingChart { view_id, slot } => {
+                self.reset_working_chart(view_id, slot)?;
+            }
+            AppIntent::SwapChartSlots { view_id } => self.swap_chart_slots(view_id)?,
+            AppIntent::CreateWheelView {
+                title,
+                radix,
+                comparison,
+            } => self.create_wheel_view(&title, radix, comparison)?,
+            AppIntent::ApplyViewDisplay { view_id, mutation } => {
+                self.apply_view_display(view_id, mutation)?;
+            }
+            AppIntent::ApplyViewDisplayPatch { view_id, patch } => {
+                self.apply_view_display_patch(view_id, patch)?;
+            }
             AppIntent::BeginNewChart => self.begin_new_chart()?,
             AppIntent::BeginSavedChartEdit { instance_id } => {
                 self.begin_saved_chart_edit(instance_id)?;
@@ -497,6 +602,7 @@ where
             AppIntent::CancelDraft => self.cancel_draft()?,
             AppIntent::RefreshActiveView => self.refresh_active_view()?,
         }
+        self.remember_preferences(recent_chart).await?;
         self.read_model()
     }
 
@@ -545,6 +651,8 @@ where
 }
 
 struct RealState {
+    time_target: Option<mirabile_core::ChartSlotId>,
+    preferences: mirabile_store::LocalPreferences,
     version: ProjectionVersion,
     status: ApplicationStatus,
     catalog: Catalog,
@@ -569,6 +677,7 @@ struct RealState {
 }
 
 struct HydratedState {
+    preferences: mirabile_store::LocalPreferences,
     catalog: Catalog,
     workspace: Option<ResourceEnvelope<WorkspaceDocument>>,
     session: WorkspaceSession,
@@ -582,23 +691,27 @@ struct RepositorySelection {
 
 #[derive(Clone)]
 struct ViewRuntime {
+    last_slot_keys: BTreeMap<mirabile_core::ChartSlotId, CalcKey>,
     scene: Option<Scene>,
     semantic_calculation: Option<mirabile_engine::CalculationValue>,
     semantic_analysis: Option<mirabile_engine::ChartAnalysis>,
     computation: ViewComputationState,
     expected: Option<ExpectedCalculation>,
     last_expected: Option<ExpectedCalculation>,
+    multi: Option<MultiViewRuntime>,
 }
 
 impl Default for ViewRuntime {
     fn default() -> Self {
         Self {
+            last_slot_keys: BTreeMap::new(),
             scene: None,
             semantic_calculation: None,
             semantic_analysis: None,
             computation: ViewComputationState::Loading,
             expected: None,
             last_expected: None,
+            multi: None,
         }
     }
 }
@@ -612,10 +725,13 @@ struct ExpectedCalculation {
 
 struct PendingViewCalculation {
     view_id: ViewInstanceId,
+    slot: Option<mirabile_core::ChartSlotId>,
+    generation: u64,
     prepared: PreparedCalculation,
     plan: ViewCalculationPlan,
 }
 
+#[derive(Clone)]
 struct ViewCalculationPlan {
     displayed_points: PointSet,
     aspected_points: PointSet,
@@ -624,6 +740,15 @@ struct ViewCalculationPlan {
     wheel: WheelTemplate,
     theme: Theme,
     rotation: Option<mirabile_core::Angle>,
+}
+
+#[derive(Clone)]
+struct MultiViewRuntime {
+    generation: u64,
+    expected: BTreeMap<mirabile_core::ChartSlotId, ExpectedCalculation>,
+    prepared: BTreeMap<mirabile_core::ChartSlotId, PreparedCalculation>,
+    calculations: BTreeMap<mirabile_core::ChartSlotId, mirabile_engine::CalculationValue>,
+    plan: ViewCalculationPlan,
 }
 
 struct AspectSetEditor {
@@ -668,6 +793,7 @@ impl AspectSetEditor {
 
 enum PendingWork {
     CompleteCachedView(Box<PendingCachedView>),
+    CompleteCachedMulti(Box<PendingCachedMulti>),
     SaveAspectSet {
         expected_revision: Option<Revision>,
         next: ResourceEnvelope<AspectSet>,
@@ -701,6 +827,14 @@ struct PendingCachedView {
     expected: ExpectedCalculation,
     prepared: PreparedCalculation,
     plan: ViewCalculationPlan,
+    calculation: mirabile_engine::CalculationValue,
+}
+
+struct PendingCachedMulti {
+    view_id: ViewInstanceId,
+    slot: mirabile_core::ChartSlotId,
+    generation: u64,
+    expected: ExpectedCalculation,
     calculation: mirabile_engine::CalculationValue,
 }
 
@@ -753,6 +887,9 @@ fn resource_title(
 }
 
 fn view_title(view: &ViewInstance, catalog: &Catalog) -> AppResult<String> {
+    if !view.title.trim().is_empty() {
+        return Ok(view.title.clone());
+    }
     match &view.document {
         ResourceBinding::Inline { .. } => Ok("Single wheel".into()),
         ResourceBinding::Follow { id } => resource_title(catalog, *id, None),

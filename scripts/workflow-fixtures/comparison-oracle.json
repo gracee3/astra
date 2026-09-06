@@ -1,0 +1,46 @@
+{
+  "reference": "pyswisseph 2.10.3.2 / Swiss Ephemeris 2.10.03",
+  "model": "Moshier apparent geocentric tropical ecliptic of date",
+  "utc": "1985-07-04T13:30:00Z",
+  "julian_day_ut": 2446251.0625,
+  "points": [
+    {
+      "point": "sun",
+      "longitude": 102.5056439308533,
+      "retrograde": false,
+      "returned_flags": 260
+    },
+    {
+      "point": "moon",
+      "longitude": 309.02170586832483,
+      "retrograde": false,
+      "returned_flags": 260
+    },
+    {
+      "point": "mercury",
+      "longitude": 126.97388808522629,
+      "retrograde": false,
+      "returned_flags": 260
+    },
+    {
+      "point": "venus",
+      "longitude": 58.108277652220806,
+      "retrograde": false,
+      "returned_flags": 260
+    },
+    {
+      "point": "mars",
+      "longitude": 106.59620900011306,
+      "retrograde": false,
+      "returned_flags": 260
+    },
+    {
+      "point": "jupiter",
+      "longitude": 315.60567633053563,
+      "retrograde": true,
+      "returned_flags": 260
+    }
+  ],
+  "tolerance_degrees": 0.01,
+  "moon_tolerance_degrees": 0.02
+}

@@ -1,0 +1,1286 @@
+{
+  "name": "product-pages-control",
+  "steps": [
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.0.title": "Emmy",
+        "value.product.slots.1.record.location.display_name": "Washington, DC",
+        "value.product.time_target": "comparison",
+        "value.view.computation": "fresh"
+      }
+    },
+    {
+      "command": "snapshot",
+      "bind": "inner",
+      "bind_path": "value.product.slots.0"
+    },
+    {
+      "command": "screenshot",
+      "path": "target/product-charts.png"
+    },
+    {
+      "command": "snapshot",
+      "bind": "inner_key",
+      "bind_path": "value.product.slots.0.calculation_key"
+    },
+    {
+      "command": "click",
+      "address": "product.view-wheel"
+    },
+    {
+      "command": "key",
+      "address": "product.time.forward",
+      "key": "Enter"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "layout",
+      "expect": {
+        "visiblePage": "wheel",
+        "focusedControl": "product.time.forward",
+        "horizontalOverflow": false,
+        "pointLabelOverlapCount": 0,
+        "pointLandmarkOverlapCount": 0
+      }
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.0.calculation_key": "${inner_key}",
+        "value.view.computation": "fresh"
+      }
+    },
+    {
+      "command": "select",
+      "address": "product.time.interval",
+      "value": "1 second"
+    },
+    {
+      "command": "click",
+      "address": "product.time.backward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "click",
+      "address": "product.time.now"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "select",
+      "address": "product.time.interval",
+      "value": "1 second"
+    },
+    {
+      "command": "click",
+      "address": "product.time.forward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 12,
+            "minute": 0,
+            "second": 1
+          }
+        },
+        "value.product.slots.0": "${inner}"
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.time.backward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 12,
+            "minute": 0,
+            "second": 0
+          }
+        }
+      }
+    },
+    {
+      "command": "select",
+      "address": "product.time.interval",
+      "value": "1 minute"
+    },
+    {
+      "command": "click",
+      "address": "product.time.forward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 12,
+            "minute": 1,
+            "second": 0
+          }
+        },
+        "value.product.slots.0": "${inner}"
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.time.backward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 12,
+            "minute": 0,
+            "second": 0
+          }
+        }
+      }
+    },
+    {
+      "command": "select",
+      "address": "product.time.interval",
+      "value": "10 minutes"
+    },
+    {
+      "command": "click",
+      "address": "product.time.forward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 12,
+            "minute": 10,
+            "second": 0
+          }
+        },
+        "value.product.slots.0": "${inner}"
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.time.backward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 12,
+            "minute": 0,
+            "second": 0
+          }
+        }
+      }
+    },
+    {
+      "command": "select",
+      "address": "product.time.interval",
+      "value": "60 minutes"
+    },
+    {
+      "command": "click",
+      "address": "product.time.forward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 13,
+            "minute": 0,
+            "second": 0
+          }
+        },
+        "value.product.slots.0": "${inner}"
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.time.backward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 12,
+            "minute": 0,
+            "second": 0
+          }
+        }
+      }
+    },
+    {
+      "command": "select",
+      "address": "product.time.interval",
+      "value": "3 hours"
+    },
+    {
+      "command": "click",
+      "address": "product.time.forward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 15,
+            "minute": 0,
+            "second": 0
+          }
+        },
+        "value.product.slots.0": "${inner}"
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.time.backward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 12,
+            "minute": 0,
+            "second": 0
+          }
+        }
+      }
+    },
+    {
+      "command": "select",
+      "address": "product.time.interval",
+      "value": "12 hours"
+    },
+    {
+      "command": "click",
+      "address": "product.time.forward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 6
+          },
+          "time": {
+            "hour": 0,
+            "minute": 0,
+            "second": 0
+          }
+        },
+        "value.product.slots.0": "${inner}"
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.time.backward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 12,
+            "minute": 0,
+            "second": 0
+          }
+        }
+      }
+    },
+    {
+      "command": "select",
+      "address": "product.time.interval",
+      "value": "1 day"
+    },
+    {
+      "command": "click",
+      "address": "product.time.forward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 6
+          },
+          "time": {
+            "hour": 12,
+            "minute": 0,
+            "second": 0
+          }
+        },
+        "value.product.slots.0": "${inner}"
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.time.backward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 12,
+            "minute": 0,
+            "second": 0
+          }
+        }
+      }
+    },
+    {
+      "command": "select",
+      "address": "product.time.interval",
+      "value": "10 days"
+    },
+    {
+      "command": "click",
+      "address": "product.time.forward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 15
+          },
+          "time": {
+            "hour": 12,
+            "minute": 0,
+            "second": 0
+          }
+        },
+        "value.product.slots.0": "${inner}"
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.time.backward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 12,
+            "minute": 0,
+            "second": 0
+          }
+        }
+      }
+    },
+    {
+      "command": "select",
+      "address": "product.time.interval",
+      "value": "1 month"
+    },
+    {
+      "command": "click",
+      "address": "product.time.forward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 10,
+            "day": 5
+          },
+          "time": {
+            "hour": 12,
+            "minute": 0,
+            "second": 0
+          }
+        },
+        "value.product.slots.0": "${inner}"
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.time.backward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 12,
+            "minute": 0,
+            "second": 0
+          }
+        }
+      }
+    },
+    {
+      "command": "select",
+      "address": "product.time.interval",
+      "value": "1 year"
+    },
+    {
+      "command": "click",
+      "address": "product.time.forward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2027,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 12,
+            "minute": 0,
+            "second": 0
+          }
+        },
+        "value.product.slots.0": "${inner}"
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.time.backward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 12,
+            "minute": 0,
+            "second": 0
+          }
+        }
+      }
+    },
+    {
+      "command": "select",
+      "address": "product.time.interval",
+      "value": "10 years"
+    },
+    {
+      "command": "click",
+      "address": "product.time.forward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2036,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 12,
+            "minute": 0,
+            "second": 0
+          }
+        },
+        "value.product.slots.0": "${inner}"
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.time.backward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime": {
+          "date": {
+            "year": 2026,
+            "month": 9,
+            "day": 5
+          },
+          "time": {
+            "hour": 12,
+            "minute": 0,
+            "second": 0
+          }
+        }
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.page[page=settings]"
+    },
+    {
+      "command": "select",
+      "address": "product.theme",
+      "value": "light"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "click",
+      "address": "product.point[point=sun,slot=comparison]"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.view.scene_manifest.point_count": 11,
+        "value.view.scene_manifest.aspect_count": 3
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.aspect-point[point=sun,slot=comparison]"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.view.scene_manifest.point_count": 11,
+        "value.view.scene_manifest.aspect_count": 2
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.aspect-enabled[aspect=square]"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.view.scene_manifest.aspect_count": 0
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.aspect-enabled[aspect=square]"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "click",
+      "address": "product.aspect-orb[aspect=square]"
+    },
+    {
+      "command": "set",
+      "address": "product.aspect-orb[aspect=square]",
+      "value": "0"
+    },
+    {
+      "command": "key",
+      "address": "product.aspect-orb[aspect=square]",
+      "key": "Enter"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.view.scene_manifest.aspect_count": 0
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.aspect-orb[aspect=square]"
+    },
+    {
+      "command": "set",
+      "address": "product.aspect-orb[aspect=square]",
+      "value": "6"
+    },
+    {
+      "command": "key",
+      "address": "product.aspect-orb[aspect=square]",
+      "key": "Enter"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.view.scene_manifest.aspect_count": 2
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.ring[slot=comparison]"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.view.scene_manifest.point_count": 6
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.ring[slot=comparison]"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.view.scene_manifest.point_count": 11
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.appearance[field=degree-labels]"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "click",
+      "address": "product.rotation"
+    },
+    {
+      "command": "set",
+      "address": "product.rotation",
+      "value": "45"
+    },
+    {
+      "command": "key",
+      "address": "product.rotation",
+      "key": "Enter"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "screenshot",
+      "path": "target/product-settings.png"
+    },
+    {
+      "command": "click",
+      "address": "product.point[point=sun,slot=comparison]"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "click",
+      "address": "product.aspect-point[point=sun,slot=comparison]"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "click",
+      "address": "product.page[page=wheel]"
+    },
+    {
+      "command": "layout",
+      "expect": {
+        "sceneBackground": "rgb(255, 255, 255)",
+        "houseCuspLineCount": 12,
+        "zodiacBoundaryCount": 12
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.page[page=charts]"
+    },
+    {
+      "command": "click",
+      "address": "product.swap"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "select",
+      "address": "product.composition",
+      "value": "single"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.0.active": true,
+        "value.product.slots.1.active": false,
+        "value.product.time_target": "primary",
+        "value.view.computation": "fresh"
+      }
+    },
+    {
+      "command": "select",
+      "address": "product.composition",
+      "value": "biwheel"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "click",
+      "address": "product.swap"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "click",
+      "address": "product.new[slot=comparison]"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "get",
+      "address": "chart.location-name",
+      "expect": {
+        "value": "Washington, DC"
+      }
+    },
+    {
+      "command": "click",
+      "address": "chart.editor-cancel"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "click",
+      "address": "product.new[slot=comparison]"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "click",
+      "address": "chart.title"
+    },
+    {
+      "command": "set",
+      "address": "chart.title",
+      "value": "Saved picker chart"
+    },
+    {
+      "command": "key",
+      "address": "chart.title",
+      "key": "Enter"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "click",
+      "address": "chart.editor-save"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "bind": "favorite_id",
+      "bind_path": "value.product.slots.1.source_definition"
+    },
+    {
+      "command": "click",
+      "address": "product.choose[slot=comparison]"
+    },
+    {
+      "command": "click",
+      "address": "product.favorite[group=all,resource=${favorite_id}]"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "click",
+      "address": "product.picker.close"
+    },
+    {
+      "command": "click",
+      "address": "product.choose[slot=comparison]"
+    },
+    {
+      "command": "click",
+      "address": "product.picker.select[group=favorites,resource=${favorite_id}]"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.title": "Saved picker chart",
+        "value.product.slots.1.working": false
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.page[page=wheel]"
+    },
+    {
+      "command": "select",
+      "address": "product.time.interval",
+      "value": "1 day"
+    },
+    {
+      "command": "click",
+      "address": "product.time.forward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.working": true
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.page[page=charts]"
+    },
+    {
+      "command": "click",
+      "address": "product.edit[slot=comparison]"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "click",
+      "address": "chart.civil-date"
+    },
+    {
+      "command": "set",
+      "address": "chart.civil-date",
+      "value": "2024-01-31"
+    },
+    {
+      "command": "key",
+      "address": "chart.civil-date",
+      "key": "Enter"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "click",
+      "address": "chart.editor-save"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "click",
+      "address": "product.page[page=wheel]"
+    },
+    {
+      "command": "select",
+      "address": "product.time.interval",
+      "value": "1 month"
+    },
+    {
+      "command": "click",
+      "address": "product.time.forward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime.date": {
+          "year": 2024,
+          "month": 2,
+          "day": 29
+        }
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.time.forward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime.date": {
+          "year": 2024,
+          "month": 3,
+          "day": 29
+        }
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.time.backward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "select",
+      "address": "product.time.interval",
+      "value": "1 year"
+    },
+    {
+      "command": "click",
+      "address": "product.time.forward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime.date": {
+          "year": 2025,
+          "month": 2,
+          "day": 28
+        }
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.time.backward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.1.record.time.civil_datetime.date": {
+          "year": 2024,
+          "month": 2,
+          "day": 28
+        }
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.time.now"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "select",
+      "address": "product.time.interval",
+      "value": "1 day"
+    },
+    {
+      "command": "click",
+      "address": "product.time.forward"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "click",
+      "address": "product.page[page=charts]"
+    },
+    {
+      "command": "click",
+      "address": "product.workspace.save"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "bind": "saved_product",
+      "bind_path": "value.product"
+    },
+    {
+      "command": "snapshot",
+      "bind": "saved_scene",
+      "bind_path": "value.view.scene_manifest"
+    },
+    {
+      "command": "snapshot",
+      "bind": "saved_output",
+      "bind_path": "value.semantic_output"
+    },
+    {
+      "command": "reload"
+    },
+    {
+      "command": "wait",
+      "timeout": 30
+    },
+    {
+      "command": "snapshot",
+      "expect": {
+        "value.product.slots.0.title": "Emmy",
+        "value.product.slots.0.calculation_key": "${inner_key}",
+        "value.view.computation": "fresh",
+        "value.product": "${saved_product}",
+        "value.view.scene_manifest": "${saved_scene}",
+        "value.semantic_output": "${saved_output}"
+      }
+    },
+    {
+      "command": "click",
+      "address": "product.view-wheel"
+    },
+    {
+      "command": "layout",
+      "expect": {
+        "horizontalOverflow": false,
+        "wheelVisible": true,
+        "wheelWithinFrame": true,
+        "pointLabelsInsideFrame": true,
+        "titlePresent": true,
+        "descriptionPresent": true,
+        "pointLabelOverlapCount": 0,
+        "pointLandmarkOverlapCount": 0
+      }
+    },
+    {
+      "command": "browser_errors",
+      "expect": {
+        "count": 0
+      }
+    }
+  ]
+}

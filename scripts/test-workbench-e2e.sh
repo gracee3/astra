@@ -64,10 +64,18 @@ cleanup() {
     wait "${server_pid}" 2>/dev/null || true
   fi
   if [[ -n "${chromium_pid}" ]]; then
-    kill "${chromium_pid}" 2>/dev/null || true
+    kill -- "-${chromium_pid}" 2>/dev/null || true
     wait "${chromium_pid}" 2>/dev/null || true
   fi
-  rm -rf "${profile_dir}"
+  # Chromium helpers can finish profile writes just after their parent exits.
+  for _ in {1..20}; do
+    if rm -rf -- "${profile_dir}" 2>/dev/null; then
+      return
+    fi
+    sleep 0.1
+  done
+  echo "Could not remove isolated browser profile: ${profile_dir}" >&2
+  return 1
 }
 trap cleanup EXIT
 
@@ -104,6 +112,12 @@ if [[ "${server_ready}" != true ]]; then
   exit 1
 fi
 
+# Opt in on hosts with adequate /dev/shm when /tmp is constrained (including Snap).
+chromium_memory_args=(--disable-dev-shm-usage)
+if [[ "${MIRABILE_CHROMIUM_USE_DEV_SHM:-0}" == 1 ]]; then
+  chromium_memory_args=()
+fi
+
 chromium_bin="$(command -v chromium || command -v chromium-browser || true)"
 if [[ -z "${chromium_bin}" ]]; then
   echo "Chromium is required for workbench E2E" >&2
@@ -112,11 +126,16 @@ fi
 
 database_name="mirabile-workbench-e2e-$(date +%s)-${debug_port}"
 url="http://127.0.0.1:${server_port}/?mirabileAutomation=1&database=${database_name}"
-"${chromium_bin}" \
+if [[ "${MIRABILE_PRODUCT_STARTUP:-0}" == 1 ]]; then
+  url+="&fixedClock=1788609600000"
+else
+  url+="&startup=current_transits"
+fi
+setsid "${chromium_bin}" \
   --headless=new \
   --no-sandbox \
   --disable-gpu \
-  --disable-dev-shm-usage \
+  "${chromium_memory_args[@]}" \
   --window-size="${viewport_width},${viewport_height}" \
   --user-data-dir="${profile_dir}" \
   --remote-debugging-address=127.0.0.1 \
@@ -128,7 +147,7 @@ chromium_pid=$!
 rm -rf "${artifact_dir}"
 if [[ "${scenario}" == "artifact-smoke" ]]; then
   if python3 "${workspace_dir}/scripts/workbench-control.py" \
-      --port "${debug_port}" run "${scenario_file}" --artifacts "${artifact_dir}"; then
+      --port "${debug_port}" --viewport "${viewport_width}x${viewport_height}" run "${scenario_file}" --artifacts "${artifact_dir}"; then
     echo "Expected artifact-smoke scenario to fail" >&2
     exit 1
   fi
@@ -143,11 +162,11 @@ if [[ "${scenario}" == "artifact-smoke" ]]; then
 fi
 
 python3 "${workspace_dir}/scripts/workbench-control.py" \
-  --port "${debug_port}" run "${scenario_file}" --artifacts "${artifact_dir}"
+  --port "${debug_port}" --viewport "${viewport_width}x${viewport_height}" run "${scenario_file}" --artifacts "${artifact_dir}"
 
 if [[ "${mode}" == "control" || "${mode}" == "all" ]]; then
   python3 "${workspace_dir}/scripts/workbench-control.py" \
-    --port "${debug_port}" screenshot "${workspace_dir}/target/workbench-e2e-${scenario}.png"
+    --port "${debug_port}" --viewport "${viewport_width}x${viewport_height}" screenshot "${workspace_dir}/target/workbench-e2e-${scenario}.png"
 fi
 
 echo "Workbench ${mode} E2E scenario passed: ${scenario}"

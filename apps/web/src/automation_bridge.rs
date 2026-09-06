@@ -8,6 +8,8 @@ pub(super) const BRIDGE_NAME: &str = "__mirabileWorkbenchV1";
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct AutomationConfiguration {
     pub database_name: String,
+    pub legacy_startup: bool,
+    pub fixed_clock: Option<i64>,
 }
 
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -23,6 +25,8 @@ pub(super) fn parse_configuration(
     if valid_database_name(database_name) {
         Ok(Some(AutomationConfiguration {
             database_name: database_name.to_owned(),
+            legacy_startup: false,
+            fixed_clock: None,
         }))
     } else {
         Err("automation database names must start with mirabile-workbench-e2e- or mirabile-workbench-dev- and contain only lowercase ASCII letters, digits, and hyphens".into())
@@ -52,7 +56,14 @@ pub(super) fn configuration_from_window() -> Option<AutomationConfiguration> {
         parameters.get("mirabileAutomation").as_deref(),
         parameters.get("database").as_deref(),
     ) {
-        Ok(configuration) => configuration,
+        Ok(configuration) => configuration.map(|mut config| {
+            config.legacy_startup =
+                parameters.get("startup").as_deref() == Some("current_transits");
+            config.fixed_clock = parameters
+                .get("fixedClock")
+                .and_then(|value| value.parse().ok());
+            config
+        }),
         Err(message) => {
             web_sys::console::error_1(&wasm_bindgen::JsValue::from_str(&message));
             None
@@ -169,6 +180,29 @@ pub(super) fn install(
     });
     set_function(&bridge, "replayMacro", &replay);
     replay.forget();
+
+    let execute_workflow = Closure::<dyn Fn(String) -> String>::new(move |json: String| {
+        let document = match mirabile_app::WorkflowDocumentV1::from_json(&json) {
+            Ok(document) => document,
+            Err(errors) => {
+                coordinator.reject_workflow(errors);
+                return json_error("execute_workflow", "workflow validation failed");
+            }
+        };
+        if coordinator.read_model().running {
+            return json_error("execute_workflow", "only one workflow may run at once");
+        }
+        coordinator.execute_workflow(document);
+        json_ok("execute_workflow")
+    });
+    set_function(&bridge, "executeWorkflow", &execute_workflow);
+    execute_workflow.forget();
+
+    let workflow_result = Closure::<dyn Fn() -> String>::new(move || {
+        json_envelope("workflow_result", coordinator.workflow_result())
+    });
+    set_function(&bridge, "workflowResult", &workflow_result);
+    workflow_result.forget();
 
     let peer_initialize = Closure::<dyn Fn() -> String>::new(move || {
         peer.initialize();
@@ -495,6 +529,8 @@ mod tests {
             parse_configuration(Some("1"), Some("mirabile-workbench-e2e-42")),
             Ok(Some(AutomationConfiguration {
                 database_name: "mirabile-workbench-e2e-42".into(),
+                legacy_startup: false,
+                fixed_clock: None,
             }))
         );
     }

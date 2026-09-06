@@ -3,6 +3,7 @@
 pub mod command_handler;
 pub mod format;
 pub mod memory;
+pub mod preferences;
 pub mod repository;
 pub mod sync;
 
@@ -12,6 +13,7 @@ pub mod indexeddb;
 pub use command_handler::*;
 pub use format::*;
 pub use memory::*;
+pub use preferences::*;
 pub use repository::*;
 pub use sync::*;
 

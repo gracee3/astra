@@ -19,10 +19,17 @@ where
     pub(super) fn read_model(&self) -> AppResult<AppReadModel> {
         let state = self.state.borrow();
         let mut model = state.read_model()?;
-        let complete_location = state
-            .chart_editor
-            .as_ref()
-            .is_some_and(crate::ChartAuthoringEditor::location_complete);
+        let complete_location = state.chart_editor.as_ref().map_or_else(
+            || {
+                model
+                    .product
+                    .slots
+                    .iter()
+                    .find(|slot| Some(&slot.slot) == model.product.time_target.as_ref())
+                    .is_some_and(|slot| slot.record.location.is_some())
+            },
+            crate::ChartAuthoringEditor::location_complete,
+        );
         let authoring = AuthoringCapabilitiesReadModel::from_backend(
             self.engine.backend_descriptor(),
             complete_location,
@@ -101,6 +108,17 @@ impl RealState {
             .iter()
             .map(|chart| self.catalog.open_chart_summary(chart))
             .collect::<AppResult<Vec<_>>>()?;
+        open_charts.extend(
+            workspace
+                .working_charts
+                .iter()
+                .map(|(id, chart)| OpenChartSummary {
+                    instance_id: *id,
+                    title: chart.title.clone(),
+                    subtitle: chart_record_subtitle(&chart.record),
+                    persistence: ChartPersistence::Ephemeral,
+                }),
+        );
         open_charts.extend(session.draft_charts.iter().map(|chart| OpenChartSummary {
             instance_id: chart.instance_id,
             title: chart.draft.title.clone(),
@@ -196,6 +214,8 @@ impl RealState {
             .repository_read_model(self.repository_selection.as_ref());
         repository.deletion = self.repository_deletion_read_model();
         Ok(AppReadModel {
+            product: self.product_read_model(),
+            local_preferences: self.preferences.clone(),
             version: self.version,
             status: self.status.clone(),
             activity: self.activity_read_model(),
@@ -283,38 +303,48 @@ impl RealState {
             resolve_typed_binding(&view.document, &self.catalog, ConfigurationLayer::View)
                 .map_err(|error| AppError::new(AppErrorKind::NotFound, error.to_string()))?;
         let runtime = self.views.get(&view_id).cloned().unwrap_or_default();
-        let slot_options = |required: bool| {
-            let mut options = vec![ChartSlotOption {
-                chart: None,
-                label: "Unassigned".into(),
-                persistence: None,
-                enabled: !required,
-                disabled_reason: required.then(|| "This slot requires a chart".into()),
-            }];
-            options.extend(workspace.chart_instances.iter().map(|chart| {
-                let title = self.catalog.chart_definition(chart.definition).map_or_else(
-                    || "Missing saved chart".into(),
-                    |definition| definition.title.clone(),
-                );
-                ChartSlotOption {
+        let slot_options =
+            |required: bool| {
+                let mut options = vec![ChartSlotOption {
+                    chart: None,
+                    label: "Unassigned".into(),
+                    persistence: None,
+                    enabled: !required,
+                    disabled_reason: required.then(|| "This slot requires a chart".into()),
+                }];
+                options.extend(workspace.chart_instances.iter().map(|chart| {
+                    let title = self.catalog.chart_definition(chart.definition).map_or_else(
+                        || "Missing saved chart".into(),
+                        |definition| definition.title.clone(),
+                    );
+                    ChartSlotOption {
+                        chart: Some(chart.instance_id),
+                        label: title,
+                        persistence: Some(ChartPersistence::Saved {
+                            definition_id: chart.definition,
+                        }),
+                        enabled: true,
+                        disabled_reason: None,
+                    }
+                }));
+                options.extend(workspace.working_charts.iter().map(|(id, chart)| {
+                    ChartSlotOption {
+                        chart: Some(*id),
+                        label: chart.title.clone(),
+                        persistence: Some(ChartPersistence::Ephemeral),
+                        enabled: true,
+                        disabled_reason: None,
+                    }
+                }));
+                options.extend(session.draft_charts.iter().map(|chart| ChartSlotOption {
                     chart: Some(chart.instance_id),
-                    label: title,
-                    persistence: Some(ChartPersistence::Saved {
-                        definition_id: chart.definition,
-                    }),
+                    label: chart.draft.title.clone(),
+                    persistence: Some(ChartPersistence::Ephemeral),
                     enabled: true,
                     disabled_reason: None,
-                }
-            }));
-            options.extend(session.draft_charts.iter().map(|chart| ChartSlotOption {
-                chart: Some(chart.instance_id),
-                label: chart.draft.title.clone(),
-                persistence: Some(ChartPersistence::Ephemeral),
-                enabled: true,
-                disabled_reason: None,
-            }));
-            options
-        };
+                }));
+                options
+            };
         Ok(ViewReadModel {
             view_id,
             title: view_title(view, &self.catalog)?,
@@ -322,6 +352,18 @@ impl RealState {
             computation: runtime.computation,
             display: ViewDisplayReadModel {
                 points: Vec::new(),
+                slots: Vec::new(),
+                aspect_layers: mirabile_core::AspectLayerVisibility::default(),
+                wheel: crate::WheelDisplayReadModel {
+                    zodiac_boundaries: true,
+                    zodiac_labels: true,
+                    house_cusps: true,
+                    house_numbers: true,
+                    degree_labels: true,
+                    retrograde_markers: true,
+                },
+                theme: mirabile_core::Theme::mirabile_dark(),
+                rotation: None,
                 has_temporary_override: false,
                 promotion: disabled(
                     "Display state is unavailable until capabilities are projected",
@@ -343,6 +385,13 @@ impl RealState {
                         SlotAssignmentSource::Draft {
                             instance_id,
                             promotion: crate::DraftAssignmentPromotion::RequiresChartSave,
+                        }
+                    } else if let Some((instance_id, working)) = durable_chart
+                        .and_then(|id| workspace.working_charts.get(&id).map(|chart| (id, chart)))
+                    {
+                        SlotAssignmentSource::Working {
+                            instance_id,
+                            source_definition: working.source_definition,
                         }
                     } else if let Some(instance_id) = durable_chart {
                         let definition_id = workspace
@@ -392,24 +441,78 @@ impl RealState {
             })?;
         let temporary = session.temporary_view_overrides.get(&view_id);
         let effective = temporary.unwrap_or(&view.overrides);
-        Ok(ViewDisplayReadModel {
-            points: supported_points
+        let workspace = &session.document;
+        let wheel = resolve_typed_binding(
+            view.wheel.as_ref().unwrap_or(&workspace.profile.wheel),
+            &self.catalog,
+            ConfigurationLayer::View,
+        )
+        .map_err(|error| AppError::new(AppErrorKind::NotFound, error.to_string()))?
+        .value;
+        let theme = resolve_typed_binding(
+            view.theme.as_ref().unwrap_or(&workspace.profile.theme),
+            &self.catalog,
+            ConfigurationLayer::View,
+        )
+        .map_err(|error| AppError::new(AppErrorKind::NotFound, error.to_string()))?
+        .value;
+        let point_rows = |slot: Option<&mirabile_core::ChartSlotId>| {
+            supported_points
                 .iter()
                 .filter(|option| option.enabled)
-                .map(|option| PointVisibilityReadModel {
-                    point_id: option.value.clone(),
-                    label: option.label.clone(),
-                    visible: !effective.hidden_points.contains(&option.value),
-                    durable_visible: !view.overrides.hidden_points.contains(&option.value),
-                    temporary_visible: temporary
-                        .map(|overrides| !overrides.hidden_points.contains(&option.value)),
-                    source: if temporary.is_some() {
-                        DisplayValueSource::Temporary
-                    } else {
-                        DisplayValueSource::Durable
-                    },
+                .map(|option| {
+                    let slot_hidden =
+                        slot.and_then(|slot| effective.hidden_points_by_slot.get(slot));
+                    let durable_slot_hidden =
+                        slot.and_then(|slot| view.overrides.hidden_points_by_slot.get(slot));
+                    PointVisibilityReadModel {
+                        point_id: option.value.clone(),
+                        label: option.label.clone(),
+                        visible: !effective.hidden_points.contains(&option.value)
+                            && !slot_hidden.is_some_and(|points| points.contains(&option.value)),
+                        durable_visible: !view.overrides.hidden_points.contains(&option.value)
+                            && !durable_slot_hidden
+                                .is_some_and(|points| points.contains(&option.value)),
+                        temporary_visible: temporary.map(|overrides| {
+                            !overrides.hidden_points.contains(&option.value)
+                                && !slot
+                                    .and_then(|slot| overrides.hidden_points_by_slot.get(slot))
+                                    .is_some_and(|points| points.contains(&option.value))
+                        }),
+                        source: if temporary.is_some() {
+                            DisplayValueSource::Temporary
+                        } else {
+                            DisplayValueSource::Durable
+                        },
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+        Ok(ViewDisplayReadModel {
+            points: point_rows(None),
+            slots: resolve_typed_binding(&view.document, &self.catalog, ConfigurationLayer::View)
+                .map_err(|error| AppError::new(AppErrorKind::NotFound, error.to_string()))?
+                .value
+                .chart_slots
+                .into_iter()
+                .map(|slot| crate::SlotDisplayReadModel {
+                    visible: !effective.hidden_rings.contains(&slot.id),
+                    points: point_rows(Some(&slot.id)),
+                    slot: slot.id,
+                    label: slot.label,
                 })
                 .collect(),
+            aspect_layers: effective.aspect_layers.clone(),
+            wheel: crate::WheelDisplayReadModel {
+                zodiac_boundaries: wheel.zodiac.show_boundaries,
+                zodiac_labels: wheel.zodiac.show_labels,
+                house_cusps: wheel.houses.show_cusps,
+                house_numbers: wheel.houses.show_numbers,
+                degree_labels: wheel.labels.show_degrees,
+                retrograde_markers: wheel.labels.show_retrograde,
+            },
+            theme,
+            rotation: effective.rotation,
             has_temporary_override: temporary.is_some(),
             promotion: if temporary.is_some() {
                 Availability::Enabled
@@ -646,15 +749,9 @@ fn semantic_output(state: &RealState) -> crate::SemanticOutputReadModel {
             ..Default::default()
         };
     };
-    if runtime.last_expected.is_none() {
-        return SemanticOutputReadModel {
-            unavailable_reason: Some("The active view has not completed a calculation".into()),
-            ..Default::default()
-        };
-    }
     let Some(calculation) = runtime.semantic_calculation.as_ref() else {
         return SemanticOutputReadModel {
-            unavailable_reason: Some("No last-good semantic calculation is available".into()),
+            unavailable_reason: Some("The active view has not completed a calculation".into()),
             ..Default::default()
         };
     };

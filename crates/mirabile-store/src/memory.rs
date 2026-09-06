@@ -16,6 +16,7 @@ pub struct MemoryRepository {
 
 #[derive(Clone, Debug, Default)]
 struct MemoryState {
+    preferences: crate::LocalPreferences,
     current: BTreeMap<ResourceId, ResourceState>,
     history: BTreeMap<(ResourceId, Revision), ResourceState>,
 }
@@ -32,6 +33,17 @@ impl MemoryRepository {
 
 #[async_trait(?Send)]
 impl ResourceRepository for MemoryRepository {
+    async fn load_preferences(&self) -> Result<crate::LocalPreferences, RepositoryError> {
+        Ok(self.state.borrow().preferences.clone())
+    }
+    async fn save_preferences(
+        &self,
+        preferences: &crate::LocalPreferences,
+    ) -> Result<(), RepositoryError> {
+        self.state.borrow_mut().preferences = preferences.clone();
+        Ok(())
+    }
+
     async fn create(&self, resource: CanonicalResource) -> Result<(), RepositoryError> {
         validate_create(&resource)?;
         let id = resource.id();

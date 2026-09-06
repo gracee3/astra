@@ -272,12 +272,19 @@ fn workspace(ids: DemoIds) -> WorkspaceDocument {
     };
     let view = ViewInstance {
         id: ids.view,
+        title: "Example Natal".into(),
         document: ResourceBinding::Inline { value: document },
         charts: BTreeMap::from([(radix.clone(), ids.chart_instance_a)]),
+        points: None,
+        aspects: None,
+        analysis: None,
+        wheel: None,
+        theme: None,
         overrides: ViewOverrides::default(),
     };
 
     WorkspaceDocument {
+        working_charts: std::collections::BTreeMap::new(),
         chart_instances: vec![WorkspaceDocumentChart {
             instance_id: ids.chart_instance_a,
             definition: ids.chart_definition_a,

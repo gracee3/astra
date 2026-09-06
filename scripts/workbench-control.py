@@ -28,6 +28,7 @@ def bridge_call(client: CDPClient, method: str, *arguments: Any) -> dict[str, An
     if method not in {
         "controls",
         "execute",
+        "executeWorkflow",
         "replayMacro",
         "peerInitialize",
         "peerReplayMacro",
@@ -35,6 +36,7 @@ def bridge_call(client: CDPClient, method: str, *arguments: Any) -> dict[str, An
         "setActionSource",
         "snapshot",
         "trace",
+        "workflowResult",
     }:
         raise CDPError(f"bridge method {method!r} is not whitelisted")
     args = ",".join(json.dumps(argument) for argument in arguments)
@@ -114,6 +116,9 @@ def native_expression(address: str, operation: str, value: Any = None) -> str:
     operations = {
         "click": "native.click(); return true;",
         "focus": (
+            "const page=native.closest('[data-product-page]');"
+            "if (page?.hidden) { const name=page.dataset.productPage; "
+            "document.querySelector('[data-mirabile-address=\"product.page[page='+name+']\"]')?.click(); }"
             "const ownDisclosure=native.matches('summary') ? native.parentElement : null;"
             "for (let disclosure=native.closest('details'); disclosure; "
             "disclosure=disclosure.parentElement?.closest('details')) {"
@@ -145,7 +150,7 @@ def native_expression(address: str, operation: str, value: Any = None) -> str:
         "const control=[...document.querySelectorAll('[data-mirabile-address]')]"
         ".find(candidate => candidate.dataset.mirabileAddress === address);"
         "if (!control) throw new Error(`control not found: ${address}`);"
-        "const native=control.matches('button,input,select,textarea,summary') ? control : "
+        "const native=control.matches('button,input,select,textarea,summary,a') ? control : "
         "control.querySelector('[data-mirabile-native=\"value\"]');"
         "if (!native) throw new Error(`native control target missing: ${address}`);"
         f"{operations[operation]}"
@@ -169,6 +174,17 @@ def wait_peer_settled(client: CDPClient, timeout: float) -> dict[str, Any]:
             return bridge_call(client, "peerSnapshot")
         time.sleep(0.05)
     raise CDPError(f"peer workbench did not settle within {timeout:.1f}s")
+
+
+def wait_workflow(client: CDPClient, timeout: float) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        result = bridge_call(client, "workflowResult")
+        value = result.get("value")
+        if isinstance(value, dict) and value.get("status") in {"succeeded", "failed"}:
+            return result
+        time.sleep(0.05)
+    raise CDPError(f"workflow did not finish within {timeout:.1f}s")
 
 
 def load_json(value: str) -> Any:
@@ -203,12 +219,16 @@ def layout_snapshot(client: CDPClient) -> dict[str, Any]:
           }
         }
       }
+      const landmarkBoxes = [...document.querySelectorAll('.chart-angle-label, .zodiac-glyph, .house-number')].map(rect);
+      const landmarkOverlaps = labelBoxes.flatMap(label => landmarkBoxes.filter(other => label.rect && other && label.rect.left < other.right - 1 && label.rect.right > other.left + 1 && label.rect.top < other.bottom - 1 && label.rect.bottom > other.top + 1).map(() => label.id));
       const inside = (inner, outer) => Boolean(inner && outer &&
         inner.left >= outer.left - 1 && inner.right <= outer.right + 1 &&
         inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1);
       return {
         viewportWidth: window.innerWidth,
         viewportHeight: window.innerHeight,
+        visiblePage: document.querySelector('[data-product-page]:not([hidden])')?.dataset.productPage ?? null,
+        focusedControl: document.activeElement?.closest('[data-mirabile-address]')?.dataset.mirabileAddress ?? null,
         documentScrollWidth: document.documentElement.scrollWidth,
         horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
         wheelPresent: Boolean(wheel),
@@ -216,13 +236,17 @@ def layout_snapshot(client: CDPClient) -> dict[str, Any]:
         wheelWithinFrame: inside(wheelRect, frameRect),
         pointLabelsInsideFrame: labelBoxes.every(item => inside(item.rect, frameRect)),
         pointLabelOverlapCount: overlapCount,
+        pointLandmarkOverlapCount: landmarkOverlaps.length,
         pointLabelOverlaps: overlaps.slice(0, 16),
         wheelCentered: Boolean(wheelRect && frameRect &&
           Math.abs((wheelRect.left + wheelRect.right) / 2 - (frameRect.left + frameRect.right) / 2) <= 2),
         wheelDominant: Boolean(hostRect && wheelRect && hostRect.width >= window.innerWidth * 0.5 && wheelRect.height >= window.innerHeight * 0.55),
-        firstSurfaceIsWheel: Boolean(workstation?.firstElementChild?.classList.contains('view-host')),
+        firstSurfaceIsWheel: Boolean(host?.closest('.wheel-page') || workstation?.firstElementChild?.classList.contains('view-host')),
         titlePresent: Boolean(wheel?.querySelector('title')?.textContent?.trim()),
         descriptionPresent: Boolean(wheel?.querySelector('desc')?.textContent?.trim()),
+        sceneBackground: wheel ? getComputedStyle(wheel).backgroundColor : null,
+        zodiacBoundaryCount: wheel?.querySelectorAll('.zodiac-boundary').length ?? 0,
+        houseCuspLineCount: wheel?.querySelectorAll('.house-cusp').length ?? 0,
         zodiacCount: wheel?.querySelectorAll('[data-zodiac-sign]').length ?? 0,
         houseCount: wheel?.querySelectorAll('[data-house]').length ?? 0,
         angleCount: wheel?.querySelectorAll('[data-angle]').length ?? 0,
@@ -277,6 +301,7 @@ def perform(client: CDPClient, command: str, options: dict[str, Any]) -> Any:
         address = str(options["address"])
         address = canonical_address(get_control(client, address).get("address"))
         value = options.get("value")
+        client.evaluate(native_expression(address, "focus"))
         return client.evaluate(native_expression(address, command, value))
     if command == "key":
         address = str(options["address"])
@@ -294,6 +319,15 @@ def perform(client: CDPClient, command: str, options: dict[str, Any]) -> Any:
     if command == "replay":
         macro = options["macro"]
         return bridge_call(client, "replayMacro", json.dumps(macro, separators=(",", ":")))
+    if command == "workflow":
+        workflow = options["workflow"]
+        if isinstance(workflow, str):
+            workflow = load_json(workflow)
+        return bridge_call(client, "executeWorkflow", json.dumps(workflow, separators=(",", ":")))
+    if command == "workflow_result":
+        return bridge_call(client, "workflowResult")
+    if command == "workflow_wait":
+        return wait_workflow(client, float(options.get("timeout", 30.0)))
     if command == "peer_initialize":
         return bridge_call(client, "peerInitialize")
     if command == "peer_replay":
@@ -352,6 +386,8 @@ def result_path(value: Any, path: str) -> Any:
     for segment in path.split(".") if path else []:
         if isinstance(current, dict) and segment in current:
             current = current[segment]
+        elif isinstance(current, list) and segment.isdigit() and int(segment) < len(current):
+            current = current[int(segment)]
         else:
             raise CDPError(f"binding result path {path!r} was not found")
     return current
@@ -364,6 +400,8 @@ def substitute_bindings(value: Any, bindings: dict[str, Any]) -> Any:
         return [substitute_bindings(item, bindings) for item in value]
     if isinstance(value, str):
         for name, bound in bindings.items():
+            if value == "${" + name + "}":
+                return bound
             value = value.replace("${" + name + "}", str(bound))
     return value
 
@@ -386,6 +424,11 @@ def assert_expectations(result: Any, expectations: Any, step: int) -> None:
                 raise CDPError(
                     f"scenario step {step} expectation path {path!r} was not present"
                 )
+        if isinstance(expected, dict) and "$approx" in expected:
+            from workflow_assertions import approximately, circularly_approximately
+            assertion = circularly_approximately if expected.get("circular") else approximately
+            assertion(actual, expected["$approx"], expected["tolerance"])
+            continue
         if actual != expected:
             raise CDPError(
                 f"scenario step {step} expected {path}={expected!r}; got {actual!r}"
@@ -419,8 +462,9 @@ def collect_failure_artifacts(
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser()
     root.add_argument("--port", type=int, required=True)
+    root.add_argument("--viewport", default=None)
     subcommands = root.add_subparsers(dest="command", required=True)
-    for command in ("snapshot", "controls", "trace", "dom", "layout", "browser_errors"):
+    for command in ("snapshot", "controls", "trace", "workflow_result", "dom", "layout", "browser_errors"):
         subcommands.add_parser(command)
     get = subcommands.add_parser("get")
     get.add_argument("address")
@@ -440,6 +484,10 @@ def parser() -> argparse.ArgumentParser:
     execute = subcommands.add_parser("execute")
     execute.add_argument("request")
     execute.add_argument("--source", default="agent")
+    workflow = subcommands.add_parser("workflow")
+    workflow.add_argument("workflow")
+    workflow_wait = subcommands.add_parser("workflow_wait")
+    workflow_wait.add_argument("--timeout", type=float, default=30.0)
     wait = subcommands.add_parser("wait")
     wait.add_argument("--timeout", type=float, default=10.0)
     screenshot = subcommands.add_parser("screenshot")
@@ -455,12 +503,17 @@ def main() -> int:
     arguments = parser().parse_args()
     client = CDPClient.attach(arguments.port)
     try:
+        if arguments.viewport:
+            width, height = (int(value) for value in arguments.viewport.split("x"))
+            client.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
         client.call("Runtime.enable")
         client.call("Log.enable")
         command = arguments.command
         options = vars(arguments).copy()
         if command == "execute":
             options["request"] = load_json(arguments.request)
+        elif command == "workflow":
+            options["workflow"] = load_json(arguments.workflow)
         elif command == "check":
             options["value"] = arguments.value == "true"
         if command == "run":

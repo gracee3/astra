@@ -169,93 +169,6 @@ pub(super) fn ChartAuthoring(
                                 ChartMutation::SetTitle(value),
                             ))
                         />
-                        <label>"ChartDefinition description"<textarea
-                            prop:value=editor.fields.definition_metadata.description.clone().unwrap_or_default()
-                            data-mirabile-control=ControlId::CHART_DEFINITION_DESCRIPTION.to_string()
-                            data-mirabile-address=ControlAddress::new(ControlId::CHART_DEFINITION_DESCRIPTION).to_string()
-                            data-mirabile-kind="text" data-mirabile-enabled=move || (!disabled.get()).to_string()
-                            disabled=disabled
-                            on:change=move |event| { let value=event_target_value(&event); dispatch_mutation(dispatcher, ControlId::CHART_DEFINITION_DESCRIPTION, ChartMutation::SetDefinitionDescription((!value.trim().is_empty()).then_some(value))); }
-                        /></label>
-                        <label>"ChartDefinition tags"<input type="text"
-                            prop:value=editor.fields.definition_metadata.tags.join(", ")
-                            data-mirabile-control=ControlId::CHART_DEFINITION_TAGS.to_string()
-                            data-mirabile-address=ControlAddress::new(ControlId::CHART_DEFINITION_TAGS).to_string()
-                            data-mirabile-kind="text" data-mirabile-enabled=move || (!disabled.get()).to_string()
-                            disabled=disabled
-                            on:change=move |event| dispatch_mutation(dispatcher, ControlId::CHART_DEFINITION_TAGS, ChartMutation::SetDefinitionTags(parse_tags(&event_target_value(&event))))
-                        /></label>
-                        <BufferedTextField
-                            address=ControlAddress::new(ControlId::CHART_RECORD_TITLE).to_string()
-                            label="ChartRecord title".into()
-                            authoritative=Signal::derive(move || model.get().chart_editor.map_or_else(String::new, |editor| editor.fields.record_metadata.title))
-                            disabled=factual_disabled
-                            disabled_reason=factual_disabled_reason
-                            buffer=record_title_buffer
-                            error=record_title_error
-                            parser=Callback::new(Ok::<String, String>)
-                            on_commit=Callback::new(move |value: String| dispatch_mutation(
-                                dispatcher,
-                                ControlId::CHART_RECORD_TITLE,
-                                ChartMutation::SetRecordTitle(value),
-                            ))
-                        />
-                        <label>"ChartRecord description"<textarea
-                            prop:value=editor.fields.record_metadata.description.clone().unwrap_or_default()
-                            data-mirabile-control=ControlId::CHART_RECORD_DESCRIPTION.to_string()
-                            data-mirabile-address=ControlAddress::new(ControlId::CHART_RECORD_DESCRIPTION).to_string()
-                            data-mirabile-kind="text" data-mirabile-enabled=move || (!factual_disabled.get()).to_string()
-                            data-mirabile-disabled-reason=move || factual_disabled_reason.get()
-                            disabled=factual_disabled
-                            on:change=move |event| { let value=event_target_value(&event); dispatch_mutation(dispatcher, ControlId::CHART_RECORD_DESCRIPTION, ChartMutation::SetRecordDescription((!value.trim().is_empty()).then_some(value))); }
-                        /></label>
-                        <label>"ChartRecord tags"<input type="text"
-                            prop:value=editor.fields.record_metadata.tags.join(", ")
-                            data-mirabile-control=ControlId::CHART_RECORD_TAGS.to_string()
-                            data-mirabile-address=ControlAddress::new(ControlId::CHART_RECORD_TAGS).to_string()
-                            data-mirabile-kind="text" data-mirabile-enabled=move || (!factual_disabled.get()).to_string()
-                            data-mirabile-disabled-reason=move || factual_disabled_reason.get()
-                            disabled=factual_disabled
-                            on:change=move |event| dispatch_mutation(dispatcher, ControlId::CHART_RECORD_TAGS, ChartMutation::SetRecordTags(parse_tags(&event_target_value(&event))))
-                        /></label>
-                        <small class="revision-line">{component_identity("ChartDefinition", &editor.fields.definition_metadata)}</small>
-                        <small class="revision-line">{component_identity("ChartRecord", &editor.fields.record_metadata)}</small>
-                        <BufferedTextField
-                            address=ControlAddress::new(ControlId::CHART_SUBJECT_NAME).to_string()
-                            label="Subject name (optional)".into()
-                            authoritative=Signal::derive(move || model.get().chart_editor.and_then(|editor| editor.fields.subject_name).unwrap_or_default())
-                            disabled=factual_disabled
-                            disabled_reason=factual_disabled_reason
-                            buffer=subject_buffer
-                            error=subject_error
-                            parser=Callback::new(Ok::<String, String>)
-                            on_commit=Callback::new(move |value: String| dispatch_mutation(
-                                dispatcher,
-                                ControlId::CHART_SUBJECT_NAME,
-                                ChartMutation::SetSubjectName((!value.trim().is_empty()).then_some(value)),
-                            ))
-                        />
-                        <EnumSelect
-                            address=ControlAddress::new(ControlId::CHART_EVENT_KIND).to_string()
-                            label="Event kind".into()
-                            value=Signal::derive(move || model.get().chart_editor.map_or_else(String::new, |editor| event_kind_value(&editor.fields.event_kind).into()))
-                            options=Signal::derive(event_kind_options)
-                            disabled=factual_disabled
-                            disabled_reason=factual_disabled_reason
-                            on_change=Callback::new(move |value: String| {
-                                if let Some(kind) = parse_event_kind(&value) {
-                                    dispatch_mutation(dispatcher, ControlId::CHART_EVENT_KIND, ChartMutation::SetEventKind(kind));
-                                }
-                            })
-                        />
-                        <ChartRecordDetails record=editor.fields.record.clone() disabled=factual_disabled disabled_reason=factual_disabled_reason dispatcher />
-                        <ChartNestedFacts record=editor.fields.record.clone() notes=editor.notes.clone() life_events=editor.life_events.clone() disabled=factual_disabled dispatcher />
-                        <fieldset class="payload-fields"><legend>"Complete calculation semantics"</legend>
-                            <label>"Lunar node"<select prop:value=move || model.get().chart_editor.map_or_else(String::new, |editor| format!("{:?}", editor.fields.calculation.lunar_node).to_lowercase()) data-mirabile-control=ControlId::CHART_LUNAR_NODE.to_string() data-mirabile-address=ControlAddress::new(ControlId::CHART_LUNAR_NODE).to_string() data-mirabile-kind="select" data-mirabile-enabled=move || (!disabled.get()).to_string() disabled=disabled on:change=move |event| if let Some(editor)=model.get().chart_editor { let mut calculation=editor.fields.calculation; calculation.lunar_node=if event_target_value(&event) == "mean" { mirabile_app::LunarNodeType::Mean } else { mirabile_app::LunarNodeType::True }; dispatch_mutation(dispatcher, ControlId::CHART_LUNAR_NODE, ChartMutation::SetCalculation(calculation)); }><option value="mean">"Mean"</option><option value="true">"True"</option></select></label>
-                            <label>"Black Moon"<select prop:value=move || model.get().chart_editor.map_or_else(String::new, |editor| format!("{:?}", editor.fields.calculation.black_moon).to_lowercase()) data-mirabile-control=ControlId::CHART_BLACK_MOON.to_string() data-mirabile-address=ControlAddress::new(ControlId::CHART_BLACK_MOON).to_string() data-mirabile-kind="select" data-mirabile-enabled=move || (!disabled.get()).to_string() disabled=disabled on:change=move |event| if let Some(editor)=model.get().chart_editor { let mut calculation=editor.fields.calculation; calculation.black_moon=if event_target_value(&event) == "osculating" { mirabile_app::BlackMoonType::Osculating } else { mirabile_app::BlackMoonType::Mean }; dispatch_mutation(dispatcher, ControlId::CHART_BLACK_MOON, ChartMutation::SetCalculation(calculation)); }><option value="mean">"Mean"</option><option value="osculating">"Osculating"</option></select></label>
-                            <label>"Fortune formula"<select prop:value=move || model.get().chart_editor.map_or_else(String::new, |editor| match editor.fields.calculation.fortune_formula { mirabile_app::FortuneFormula::DayNight => "day-night".into(), mirabile_app::FortuneFormula::AlwaysAscendantPlusMoonMinusSun => "always".into() }) data-mirabile-control=ControlId::CHART_FORTUNE_FORMULA.to_string() data-mirabile-address=ControlAddress::new(ControlId::CHART_FORTUNE_FORMULA).to_string() data-mirabile-kind="select" data-mirabile-enabled=move || (!disabled.get()).to_string() disabled=disabled on:change=move |event| if let Some(editor)=model.get().chart_editor { let mut calculation=editor.fields.calculation; calculation.fortune_formula=if event_target_value(&event) == "always" { mirabile_app::FortuneFormula::AlwaysAscendantPlusMoonMinusSun } else { mirabile_app::FortuneFormula::DayNight }; dispatch_mutation(dispatcher, ControlId::CHART_FORTUNE_FORMULA, ChartMutation::SetCalculation(calculation)); }><option value="day-night">"Day/night"</option><option value="always">"Always Asc + Moon - Sun"</option></select></label>
-                            {[("aberration", "Aberration"), ("light-time", "Light time"), ("nutation", "Nutation")].into_iter().map(|(field, label)| view! { <label class="check-field"><input type="checkbox" prop:checked=move || model.get().chart_editor.is_some_and(|editor| match field { "aberration" => editor.fields.calculation.corrections.aberration, "light-time" => editor.fields.calculation.corrections.light_time, _ => editor.fields.calculation.corrections.nutation }) data-mirabile-control=ControlId::CHART_CORRECTION.to_string() data-mirabile-address=ControlAddress::qualified(ControlId::CHART_CORRECTION, [("field", field)]).expect("correction address").to_string() data-mirabile-kind="checkbox" data-mirabile-enabled=move || (!disabled.get()).to_string() disabled=disabled on:change=move |event| if let Some(editor)=model.get().chart_editor { let mut calculation=editor.fields.calculation; match field { "aberration" => calculation.corrections.aberration=event_target_checked(&event), "light-time" => calculation.corrections.light_time=event_target_checked(&event), _ => calculation.corrections.nutation=event_target_checked(&event) } dispatch_mutation(dispatcher, ControlId::CHART_CORRECTION, ChartMutation::SetCalculation(calculation)); } /><span>{label}</span></label> }).collect_view()}
-                        </fieldset>
                         <BufferedDateField
                             address=ControlAddress::new(ControlId::CHART_CIVIL_DATE).to_string()
                             label="Civil date".into()
@@ -445,6 +358,95 @@ pub(super) fn ChartAuthoring(
                                 {validation.into_iter().map(|issue| view! { <li>{format!("{}: {}", issue.field, issue.message)}</li> }).collect_view()}
                             </ul>
                         })}
+                        <details class="chart-advanced"><summary data-mirabile-control="chart.advanced" data-mirabile-address="chart.advanced" data-mirabile-kind="action" data-mirabile-enabled="true">"Advanced"</summary>
+                        <label>"ChartDefinition description"<textarea
+                            prop:value=editor.fields.definition_metadata.description.clone().unwrap_or_default()
+                            data-mirabile-control=ControlId::CHART_DEFINITION_DESCRIPTION.to_string()
+                            data-mirabile-address=ControlAddress::new(ControlId::CHART_DEFINITION_DESCRIPTION).to_string()
+                            data-mirabile-kind="text" data-mirabile-enabled=move || (!disabled.get()).to_string()
+                            disabled=disabled
+                            on:change=move |event| { let value=event_target_value(&event); dispatch_mutation(dispatcher, ControlId::CHART_DEFINITION_DESCRIPTION, ChartMutation::SetDefinitionDescription((!value.trim().is_empty()).then_some(value))); }
+                        /></label>
+                        <label>"ChartDefinition tags"<input type="text"
+                            prop:value=editor.fields.definition_metadata.tags.join(", ")
+                            data-mirabile-control=ControlId::CHART_DEFINITION_TAGS.to_string()
+                            data-mirabile-address=ControlAddress::new(ControlId::CHART_DEFINITION_TAGS).to_string()
+                            data-mirabile-kind="text" data-mirabile-enabled=move || (!disabled.get()).to_string()
+                            disabled=disabled
+                            on:change=move |event| dispatch_mutation(dispatcher, ControlId::CHART_DEFINITION_TAGS, ChartMutation::SetDefinitionTags(parse_tags(&event_target_value(&event))))
+                        /></label>
+                        <BufferedTextField
+                            address=ControlAddress::new(ControlId::CHART_RECORD_TITLE).to_string()
+                            label="ChartRecord title".into()
+                            authoritative=Signal::derive(move || model.get().chart_editor.map_or_else(String::new, |editor| editor.fields.record_metadata.title))
+                            disabled=factual_disabled
+                            disabled_reason=factual_disabled_reason
+                            buffer=record_title_buffer
+                            error=record_title_error
+                            parser=Callback::new(Ok::<String, String>)
+                            on_commit=Callback::new(move |value: String| dispatch_mutation(
+                                dispatcher,
+                                ControlId::CHART_RECORD_TITLE,
+                                ChartMutation::SetRecordTitle(value),
+                            ))
+                        />
+                        <label>"ChartRecord description"<textarea
+                            prop:value=editor.fields.record_metadata.description.clone().unwrap_or_default()
+                            data-mirabile-control=ControlId::CHART_RECORD_DESCRIPTION.to_string()
+                            data-mirabile-address=ControlAddress::new(ControlId::CHART_RECORD_DESCRIPTION).to_string()
+                            data-mirabile-kind="text" data-mirabile-enabled=move || (!factual_disabled.get()).to_string()
+                            data-mirabile-disabled-reason=move || factual_disabled_reason.get()
+                            disabled=factual_disabled
+                            on:change=move |event| { let value=event_target_value(&event); dispatch_mutation(dispatcher, ControlId::CHART_RECORD_DESCRIPTION, ChartMutation::SetRecordDescription((!value.trim().is_empty()).then_some(value))); }
+                        /></label>
+                        <label>"ChartRecord tags"<input type="text"
+                            prop:value=editor.fields.record_metadata.tags.join(", ")
+                            data-mirabile-control=ControlId::CHART_RECORD_TAGS.to_string()
+                            data-mirabile-address=ControlAddress::new(ControlId::CHART_RECORD_TAGS).to_string()
+                            data-mirabile-kind="text" data-mirabile-enabled=move || (!factual_disabled.get()).to_string()
+                            data-mirabile-disabled-reason=move || factual_disabled_reason.get()
+                            disabled=factual_disabled
+                            on:change=move |event| dispatch_mutation(dispatcher, ControlId::CHART_RECORD_TAGS, ChartMutation::SetRecordTags(parse_tags(&event_target_value(&event))))
+                        /></label>
+                        <small class="revision-line">{component_identity("ChartDefinition", &editor.fields.definition_metadata)}</small>
+                        <small class="revision-line">{component_identity("ChartRecord", &editor.fields.record_metadata)}</small>
+                        <BufferedTextField
+                            address=ControlAddress::new(ControlId::CHART_SUBJECT_NAME).to_string()
+                            label="Subject name (optional)".into()
+                            authoritative=Signal::derive(move || model.get().chart_editor.and_then(|editor| editor.fields.subject_name).unwrap_or_default())
+                            disabled=factual_disabled
+                            disabled_reason=factual_disabled_reason
+                            buffer=subject_buffer
+                            error=subject_error
+                            parser=Callback::new(Ok::<String, String>)
+                            on_commit=Callback::new(move |value: String| dispatch_mutation(
+                                dispatcher,
+                                ControlId::CHART_SUBJECT_NAME,
+                                ChartMutation::SetSubjectName((!value.trim().is_empty()).then_some(value)),
+                            ))
+                        />
+                        <EnumSelect
+                            address=ControlAddress::new(ControlId::CHART_EVENT_KIND).to_string()
+                            label="Event kind".into()
+                            value=Signal::derive(move || model.get().chart_editor.map_or_else(String::new, |editor| event_kind_value(&editor.fields.event_kind).into()))
+                            options=Signal::derive(event_kind_options)
+                            disabled=factual_disabled
+                            disabled_reason=factual_disabled_reason
+                            on_change=Callback::new(move |value: String| {
+                                if let Some(kind) = parse_event_kind(&value) {
+                                    dispatch_mutation(dispatcher, ControlId::CHART_EVENT_KIND, ChartMutation::SetEventKind(kind));
+                                }
+                            })
+                        />
+                        <ChartRecordDetails record=editor.fields.record.clone() disabled=factual_disabled disabled_reason=factual_disabled_reason dispatcher />
+                        <ChartNestedFacts record=editor.fields.record.clone() notes=editor.notes.clone() life_events=editor.life_events.clone() disabled=factual_disabled dispatcher />
+                        <fieldset class="payload-fields"><legend>"Complete calculation semantics"</legend>
+                            <label>"Lunar node"<select prop:value=move || model.get().chart_editor.map_or_else(String::new, |editor| format!("{:?}", editor.fields.calculation.lunar_node).to_lowercase()) data-mirabile-control=ControlId::CHART_LUNAR_NODE.to_string() data-mirabile-address=ControlAddress::new(ControlId::CHART_LUNAR_NODE).to_string() data-mirabile-kind="select" data-mirabile-enabled=move || (!disabled.get()).to_string() disabled=disabled on:change=move |event| if let Some(editor)=model.get().chart_editor { let mut calculation=editor.fields.calculation; calculation.lunar_node=if event_target_value(&event) == "mean" { mirabile_app::LunarNodeType::Mean } else { mirabile_app::LunarNodeType::True }; dispatch_mutation(dispatcher, ControlId::CHART_LUNAR_NODE, ChartMutation::SetCalculation(calculation)); }><option value="mean">"Mean"</option><option value="true">"True"</option></select></label>
+                            <label>"Black Moon"<select prop:value=move || model.get().chart_editor.map_or_else(String::new, |editor| format!("{:?}", editor.fields.calculation.black_moon).to_lowercase()) data-mirabile-control=ControlId::CHART_BLACK_MOON.to_string() data-mirabile-address=ControlAddress::new(ControlId::CHART_BLACK_MOON).to_string() data-mirabile-kind="select" data-mirabile-enabled=move || (!disabled.get()).to_string() disabled=disabled on:change=move |event| if let Some(editor)=model.get().chart_editor { let mut calculation=editor.fields.calculation; calculation.black_moon=if event_target_value(&event) == "osculating" { mirabile_app::BlackMoonType::Osculating } else { mirabile_app::BlackMoonType::Mean }; dispatch_mutation(dispatcher, ControlId::CHART_BLACK_MOON, ChartMutation::SetCalculation(calculation)); }><option value="mean">"Mean"</option><option value="osculating">"Osculating"</option></select></label>
+                            <label>"Fortune formula"<select prop:value=move || model.get().chart_editor.map_or_else(String::new, |editor| match editor.fields.calculation.fortune_formula { mirabile_app::FortuneFormula::DayNight => "day-night".into(), mirabile_app::FortuneFormula::AlwaysAscendantPlusMoonMinusSun => "always".into() }) data-mirabile-control=ControlId::CHART_FORTUNE_FORMULA.to_string() data-mirabile-address=ControlAddress::new(ControlId::CHART_FORTUNE_FORMULA).to_string() data-mirabile-kind="select" data-mirabile-enabled=move || (!disabled.get()).to_string() disabled=disabled on:change=move |event| if let Some(editor)=model.get().chart_editor { let mut calculation=editor.fields.calculation; calculation.fortune_formula=if event_target_value(&event) == "always" { mirabile_app::FortuneFormula::AlwaysAscendantPlusMoonMinusSun } else { mirabile_app::FortuneFormula::DayNight }; dispatch_mutation(dispatcher, ControlId::CHART_FORTUNE_FORMULA, ChartMutation::SetCalculation(calculation)); }><option value="day-night">"Day/night"</option><option value="always">"Always Asc + Moon - Sun"</option></select></label>
+                            {[("aberration", "Aberration"), ("light-time", "Light time"), ("nutation", "Nutation")].into_iter().map(|(field, label)| view! { <label class="check-field"><input type="checkbox" prop:checked=move || model.get().chart_editor.is_some_and(|editor| match field { "aberration" => editor.fields.calculation.corrections.aberration, "light-time" => editor.fields.calculation.corrections.light_time, _ => editor.fields.calculation.corrections.nutation }) data-mirabile-control=ControlId::CHART_CORRECTION.to_string() data-mirabile-address=ControlAddress::qualified(ControlId::CHART_CORRECTION, [("field", field)]).expect("correction address").to_string() data-mirabile-kind="checkbox" data-mirabile-enabled=move || (!disabled.get()).to_string() disabled=disabled on:change=move |event| if let Some(editor)=model.get().chart_editor { let mut calculation=editor.fields.calculation; match field { "aberration" => calculation.corrections.aberration=event_target_checked(&event), "light-time" => calculation.corrections.light_time=event_target_checked(&event), _ => calculation.corrections.nutation=event_target_checked(&event) } dispatch_mutation(dispatcher, ControlId::CHART_CORRECTION, ChartMutation::SetCalculation(calculation)); } /><span>{label}</span></label> }).collect_view()}
+                        </fieldset>
+                        </details>
                         <div class="draft-actions">
                             <ActionControl
                                 address=ControlAddress::new(ControlId::CHART_EDITOR_SAVE).to_string()
@@ -861,7 +863,7 @@ fn parse_event_kind(value: &str) -> Option<EventKind> {
     }
 }
 
-fn zodiac_options(model: &AppReadModel) -> Vec<ControlOptionDescriptor> {
+pub(super) fn zodiac_options(model: &AppReadModel) -> Vec<ControlOptionDescriptor> {
     model
         .authoring
         .zodiac_modes
@@ -880,7 +882,7 @@ fn zodiac_options(model: &AppReadModel) -> Vec<ControlOptionDescriptor> {
         .collect()
 }
 
-fn house_options(model: &AppReadModel) -> Vec<ControlOptionDescriptor> {
+pub(super) fn house_options(model: &AppReadModel) -> Vec<ControlOptionDescriptor> {
     model
         .authoring
         .house_systems
@@ -896,7 +898,7 @@ fn house_options(model: &AppReadModel) -> Vec<ControlOptionDescriptor> {
         .collect()
 }
 
-const fn house_value(value: HouseSystem) -> &'static str {
+pub(super) const fn house_value(value: HouseSystem) -> &'static str {
     match value {
         HouseSystem::NoHouses => "no_houses",
         HouseSystem::Equal => "equal",
@@ -905,7 +907,7 @@ const fn house_value(value: HouseSystem) -> &'static str {
     }
 }
 
-fn parse_houses(value: &str) -> Option<HouseSystem> {
+pub(super) fn parse_houses(value: &str) -> Option<HouseSystem> {
     match value {
         "no_houses" => Some(HouseSystem::NoHouses),
         "equal" => Some(HouseSystem::Equal),
@@ -915,7 +917,7 @@ fn parse_houses(value: &str) -> Option<HouseSystem> {
     }
 }
 
-fn coordinate_options(model: &AppReadModel) -> Vec<ControlOptionDescriptor> {
+pub(super) fn coordinate_options(model: &AppReadModel) -> Vec<ControlOptionDescriptor> {
     model
         .authoring
         .coordinate_systems
@@ -931,7 +933,7 @@ fn coordinate_options(model: &AppReadModel) -> Vec<ControlOptionDescriptor> {
         .collect()
 }
 
-const fn coordinate_value(value: CoordinateSystem) -> &'static str {
+pub(super) const fn coordinate_value(value: CoordinateSystem) -> &'static str {
     match value {
         CoordinateSystem::Geocentric => "geocentric",
         CoordinateSystem::Topocentric => "topocentric",
@@ -939,7 +941,7 @@ const fn coordinate_value(value: CoordinateSystem) -> &'static str {
     }
 }
 
-fn parse_coordinates(value: &str) -> Option<CoordinateSystem> {
+pub(super) fn parse_coordinates(value: &str) -> Option<CoordinateSystem> {
     match value {
         "geocentric" => Some(CoordinateSystem::Geocentric),
         "topocentric" => Some(CoordinateSystem::Topocentric),

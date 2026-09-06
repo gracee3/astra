@@ -141,6 +141,7 @@ impl WorkspaceSession {
             .chart_instances
             .iter()
             .any(|chart| chart.instance_id == instance_id)
+            || self.document.working_charts.contains_key(&instance_id)
             || self
                 .draft_charts
                 .iter()

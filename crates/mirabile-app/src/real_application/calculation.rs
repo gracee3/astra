@@ -1,12 +1,13 @@
 use super::{
     AnalysisKey, AppError, AppErrorKind, AppNotice, AppNoticeKind, AppResult, AspectAnalyzer,
-    CalculationEngine, CalculationOutcome, CalculationRuntime, CalculationRuntimeError,
+    BTreeMap, CalculationEngine, CalculationOutcome, CalculationRuntime, CalculationRuntimeError,
     CalculationWorkerRequest, CalculationWorkerResult, ChartSource, ConfigurationLayer,
-    ExpectedCalculation, PendingCachedView, PendingViewCalculation, PendingWork,
-    PreparedCalculation, ProjectionVersion, RealApplication, RealState, ResourceRepository, Scene,
-    SnapshotContext, ViewCalculationPlan, ViewComputationState, ViewInstanceId,
-    WorkerProtocolVersion, info, not_found_for_view, render_key, resolve_typed_binding, success,
-    view_computation_error, view_resolution_error, worker_failure_error,
+    ExpectedCalculation, MultiViewRuntime, PendingCachedMulti, PendingCachedView,
+    PendingViewCalculation, PendingWork, PreparedCalculation, ProjectionVersion, RealApplication,
+    RealState, ResourceRepository, Scene, SnapshotContext, ViewCalculationPlan,
+    ViewComputationState, ViewInstanceId, WorkerProtocolVersion, info, not_found_for_view,
+    render_key, resolve_typed_binding, success, view_computation_error, view_resolution_error,
+    worker_failure_error,
 };
 
 impl<R, C> RealApplication<R, C>
@@ -41,6 +42,7 @@ where
         let pending = self.state.borrow_mut().pending.pop_front();
         match pending {
             Some(PendingWork::CompleteCachedView(pending)) => self.complete_cached_view(*pending),
+            Some(PendingWork::CompleteCachedMulti(pending)) => self.complete_cached_multi(*pending),
             Some(PendingWork::SaveAspectSet {
                 expected_revision,
                 next,
@@ -133,6 +135,9 @@ where
         let Some(pending) = state.inflight.remove(&result.request_id) else {
             return Ok(());
         };
+        if pending.slot.is_some() {
+            return self.accept_multi_worker_result(&mut state, pending, result);
+        }
         let Some(expected) = state
             .views
             .get(&pending.view_id)
@@ -205,12 +210,117 @@ where
         }
     }
 
+    pub(super) fn complete_cached_multi(&self, pending: PendingCachedMulti) -> AppResult<()> {
+        let mut state = self.state.borrow_mut();
+        let Some(multi) = state
+            .views
+            .get_mut(&pending.view_id)
+            .and_then(|runtime| runtime.multi.as_mut())
+        else {
+            return Ok(());
+        };
+        if multi.generation != pending.generation
+            || multi.expected.get(&pending.slot) != Some(&pending.expected)
+        {
+            return Ok(());
+        }
+        multi.calculations.insert(pending.slot, pending.calculation);
+        Self::finish_multi_if_ready(&mut state, pending.view_id)
+    }
+
+    fn accept_multi_worker_result(
+        &self,
+        state: &mut RealState,
+        pending: PendingViewCalculation,
+        result: CalculationWorkerResult,
+    ) -> AppResult<()> {
+        let slot = pending.slot.expect("multi-chart pending work has a slot");
+        let current = state
+            .views
+            .get(&pending.view_id)
+            .and_then(|runtime| runtime.multi.as_ref())
+            .filter(|multi| multi.generation == pending.generation)
+            .and_then(|multi| multi.expected.get(&slot))
+            .cloned();
+        let Some(expected) = current else {
+            return Ok(());
+        };
+        if expected.request_id != result.request_id || expected.calc_key != result.calc_key {
+            return Self::fail_multi_view(
+                state,
+                pending.view_id,
+                "Multi-chart calculation integrity failure",
+            );
+        }
+        if result.protocol_version != WorkerProtocolVersion::CURRENT {
+            return Self::fail_multi_view(
+                state,
+                pending.view_id,
+                "Multi-chart Worker protocol mismatch",
+            );
+        }
+        let calculation = match result.outcome {
+            CalculationOutcome::Success(value) => self
+                .engine
+                .complete(&pending.prepared, *value)
+                .map_err(view_computation_error),
+            CalculationOutcome::Failure(failure) => Err(worker_failure_error(&failure)),
+        };
+        match calculation {
+            Ok(calculation) => {
+                state
+                    .cache
+                    .insert_calculation(expected.calc_key, calculation.clone());
+                if let Some(multi) = state
+                    .views
+                    .get_mut(&pending.view_id)
+                    .and_then(|runtime| runtime.multi.as_mut())
+                    .filter(|multi| multi.generation == pending.generation)
+                {
+                    multi.calculations.insert(slot, calculation);
+                }
+                Self::finish_multi_if_ready(state, pending.view_id)
+            }
+            Err(error) => Self::fail_multi_view(state, pending.view_id, &error.message),
+        }
+    }
+
+    fn fail_multi_view(
+        state: &mut RealState,
+        view_id: ViewInstanceId,
+        message: &str,
+    ) -> AppResult<()> {
+        let generation = state
+            .views
+            .get(&view_id)
+            .and_then(|runtime| runtime.multi.as_ref())
+            .map(|multi| multi.generation);
+        if let Some(generation) = generation {
+            state.inflight.retain(|_, pending| {
+                pending.view_id != view_id || pending.generation != generation
+            });
+        }
+        let runtime = state.views.entry(view_id).or_default();
+        runtime.multi = None;
+        runtime.computation =
+            ViewComputationState::Failed(AppError::new(AppErrorKind::ViewComputation, message));
+        state.notice = Some(AppNotice {
+            kind: AppNoticeKind::Warning,
+            message: format!(
+                "Biwheel refresh failed; the complete last good Scene remains visible: {message}"
+            ),
+        });
+        state.advance()
+    }
+
     pub(super) fn accept_runtime_failure(&self, error: &CalculationRuntimeError) -> AppResult<()> {
         let mut state = self.state.borrow_mut();
         let affected = state
             .views
             .iter()
-            .filter_map(|(view_id, runtime)| runtime.expected.as_ref().map(|_| *view_id))
+            .filter_map(|(view_id, runtime)| {
+                (runtime.expected.is_some() || runtime.multi.is_some()).then_some(*view_id)
+            })
             .collect::<Vec<_>>();
         if affected.is_empty() {
             return Ok(());
@@ -226,11 +336,15 @@ where
             }
             let runtime = state.views.entry(*view_id).or_default();
             runtime.expected = None;
+            runtime.multi = None;
             runtime.computation = ViewComputationState::Failed(AppError::new(
                 AppErrorKind::ViewComputation,
                 format!("Calculation runtime failed: {}", error.message),
             ));
         }
+        state
+            .inflight
+            .retain(|_, pending| !affected.contains(&pending.view_id));
         state.notice = Some(AppNotice {
             kind: AppNoticeKind::Warning,
             message: format!(
@@ -246,7 +360,20 @@ where
         view_id: ViewInstanceId,
         result: AppResult<Scene>,
     ) -> AppResult<()> {
+        let primary_slot = state
+            .workspace()
+            .and_then(|workspace| state.resolve_view_documents(workspace).ok())
+            .and_then(|mut documents| documents.remove(&view_id))
+            .and_then(|document| document.chart_slots.into_iter().find(|slot| slot.required))
+            .map(|slot| slot.id);
         let runtime = state.views.entry(view_id).or_default();
+        if result.is_ok()
+            && let (Some(slot), Some(expected)) = (primary_slot, runtime.expected.as_ref())
+        {
+            runtime
+                .last_slot_keys
+                .insert(slot, expected.calc_key.clone());
+        }
         runtime.expected = None;
         match result {
             Ok(scene) => {
@@ -268,6 +395,7 @@ where
         state.advance()
     }
 
+    #[allow(clippy::too_many_lines)]
     pub(super) fn submit_active_view_refresh(&self, state: &mut RealState) -> AppResult<()> {
         let Some(view_id) = state
             .session
@@ -294,7 +422,55 @@ where
             });
             return Ok(());
         }
-        let (prepared, plan) = self.prepare_view_calculation(state, view_id)?;
+        let is_biwheel = state
+            .session
+            .as_ref()
+            .and_then(|session| {
+                session
+                    .document
+                    .views
+                    .iter()
+                    .find(|view| view.id == view_id)
+            })
+            .and_then(|view| {
+                resolve_typed_binding(&view.document, &state.catalog, ConfigurationLayer::View)
+                    .ok()
+                    .map(|document| {
+                        document
+                            .value
+                            .chart_slots
+                            .iter()
+                            .filter(|slot| slot.required)
+                            .count()
+                            > 1
+                    })
+            })
+            .unwrap_or(false);
+        if is_biwheel {
+            state.views.entry(view_id).or_default().expected = None;
+            return self.submit_biwheel_refresh(state, view_id);
+        }
+        state.views.entry(view_id).or_default().multi = None;
+        let (prepared, mut plan) = self.prepare_view_calculation(state, view_id)?;
+        // Dormant comparison selections remain durable but do not render in single mode.
+        let required = state
+            .resolve_view_documents(state.workspace().expect("ready workspace"))?
+            .remove(&view_id)
+            .map(|document| {
+                document
+                    .chart_slots
+                    .into_iter()
+                    .filter(|slot| slot.required)
+                    .map(|slot| slot.id)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        plan.wheel
+            .rings
+            .retain(|ring| required.contains(&ring.chart_slot));
+        if let Some(slot) = required.first() {
+            plan.aspected_points = state.slot_aspected_points(view_id, slot, &plan.aspected_points);
+        }
         let request_id = state.next_request_id;
         state.next_request_id = request_id.next().map_err(|error| {
             AppError::new(
@@ -354,6 +530,8 @@ where
                 request_id,
                 PendingViewCalculation {
                     view_id,
+                    slot: None,
+                    generation: 0,
                     prepared,
                     plan,
                 },
@@ -412,22 +590,122 @@ where
                     "The active view has no assigned chart",
                 )
             })?;
-        let (prepared, effective) = if let Some(workspace_chart) = workspace
-            .chart_instances
-            .iter()
-            .find(|chart| chart.instance_id() == chart_instance)
-        {
-            if let Some(editor) = state
-                .chart_editor
-                .as_ref()
-                .filter(|editor| editor.instance_id() == chart_instance)
-            {
-                let draft = &editor.last_valid;
-                let effective = state.effective_configuration(&draft.calculation, &view)?;
+        let (prepared, effective) =
+            if let Some(chart) = workspace.working_charts.get(&chart_instance) {
+                let effective = state.effective_configuration(&chart.calculation, &view)?;
                 let prepared = self
                     .engine
                     .resolve(
-                        &draft.record,
+                        &chart.record,
+                        &effective.calculation.value,
+                        &effective.displayed_points.value,
+                        &effective.aspected_points.value,
+                    )
+                    .map_err(view_computation_error)?
+                    .with_context(SnapshotContext {
+                        definition: None,
+                        records: Vec::new(),
+                        location_display_name: chart
+                            .record
+                            .location
+                            .as_ref()
+                            .map(|location| location.display_name.clone()),
+                    });
+                (prepared, effective)
+            } else if let Some(workspace_chart) = workspace
+                .chart_instances
+                .iter()
+                .find(|chart| chart.instance_id() == chart_instance)
+            {
+                if let Some(editor) = state
+                    .chart_editor
+                    .as_ref()
+                    .filter(|editor| editor.instance_id() == chart_instance)
+                {
+                    let draft = &editor.last_valid;
+                    let effective = state.effective_configuration(&draft.calculation, &view)?;
+                    let prepared = self
+                        .engine
+                        .resolve(
+                            &draft.record,
+                            &effective.calculation.value,
+                            &effective.displayed_points.value,
+                            &effective.aspected_points.value,
+                        )
+                        .map_err(view_computation_error)?
+                        .with_context(SnapshotContext {
+                            definition: None,
+                            records: Vec::new(),
+                            location_display_name: draft
+                                .record
+                                .location
+                                .as_ref()
+                                .map(|location| location.display_name.clone()),
+                        });
+                    return Ok((
+                        prepared,
+                        ViewCalculationPlan {
+                            displayed_points: effective.displayed_points.value,
+                            aspected_points: effective.aspected_points.value,
+                            aspect_set: effective.aspect_set.value,
+                            analysis: effective.analysis.value,
+                            wheel: effective.wheel.value,
+                            theme: effective.theme.value,
+                            rotation,
+                        },
+                    ));
+                }
+                let definition_id = workspace_chart.definition;
+                let definition = state
+                    .catalog
+                    .chart_definition(definition_id)
+                    .cloned()
+                    .ok_or_else(|| not_found_for_view("ChartDefinition", definition_id))?;
+                let record_id = match definition.payload.source {
+                    ChartSource::Radix { record } => record,
+                    ChartSource::Derived { .. } => {
+                        return Err(AppError::new(
+                            AppErrorKind::ViewComputation,
+                            "Derived chart calculation remains intentionally deferred",
+                        ));
+                    }
+                };
+                let record = state
+                    .catalog
+                    .chart_record(record_id)
+                    .cloned()
+                    .ok_or_else(|| not_found_for_view("ChartRecord", record_id))?;
+                let effective =
+                    state.effective_configuration(&definition.payload.calculation, &view)?;
+                let mut effective_definition = definition;
+                effective_definition.payload.calculation = effective.calculation.value.clone();
+                let prepared = self
+                    .engine
+                    .prepare(
+                        &effective_definition,
+                        &record,
+                        &effective.displayed_points.value,
+                        &effective.aspected_points.value,
+                    )
+                    .map_err(view_computation_error)?;
+                (prepared, effective)
+            } else {
+                let draft = state
+                    .session()?
+                    .draft_charts
+                    .iter()
+                    .find(|chart| chart.instance_id == chart_instance)
+                    .ok_or_else(|| {
+                        AppError::new(
+                            AppErrorKind::ViewComputation,
+                            format!("Assigned chart {chart_instance} is not open"),
+                        )
+                    })?;
+                let effective = state.effective_configuration(&draft.draft.calculation, &view)?;
+                let prepared = self
+                    .engine
+                    .resolve(
+                        &draft.draft.record,
                         &effective.calculation.value,
                         &effective.displayed_points.value,
                         &effective.aspected_points.value,
@@ -437,92 +715,14 @@ where
                         definition: None,
                         records: Vec::new(),
                         location_display_name: draft
+                            .draft
                             .record
                             .location
                             .as_ref()
                             .map(|location| location.display_name.clone()),
                     });
-                return Ok((
-                    prepared,
-                    ViewCalculationPlan {
-                        displayed_points: effective.displayed_points.value,
-                        aspected_points: effective.aspected_points.value,
-                        aspect_set: effective.aspect_set.value,
-                        analysis: effective.analysis.value,
-                        wheel: effective.wheel.value,
-                        theme: effective.theme.value,
-                        rotation,
-                    },
-                ));
-            }
-            let definition_id = workspace_chart.definition;
-            let definition = state
-                .catalog
-                .chart_definition(definition_id)
-                .cloned()
-                .ok_or_else(|| not_found_for_view("ChartDefinition", definition_id))?;
-            let record_id = match definition.payload.source {
-                ChartSource::Radix { record } => record,
-                ChartSource::Derived { .. } => {
-                    return Err(AppError::new(
-                        AppErrorKind::ViewComputation,
-                        "Derived chart calculation remains intentionally deferred",
-                    ));
-                }
+                (prepared, effective)
             };
-            let record = state
-                .catalog
-                .chart_record(record_id)
-                .cloned()
-                .ok_or_else(|| not_found_for_view("ChartRecord", record_id))?;
-            let effective =
-                state.effective_configuration(&definition.payload.calculation, &view)?;
-            let mut effective_definition = definition;
-            effective_definition.payload.calculation = effective.calculation.value.clone();
-            let prepared = self
-                .engine
-                .prepare(
-                    &effective_definition,
-                    &record,
-                    &effective.displayed_points.value,
-                    &effective.aspected_points.value,
-                )
-                .map_err(view_computation_error)?;
-            (prepared, effective)
-        } else {
-            let draft = state
-                .session()?
-                .draft_charts
-                .iter()
-                .find(|chart| chart.instance_id == chart_instance)
-                .ok_or_else(|| {
-                    AppError::new(
-                        AppErrorKind::ViewComputation,
-                        format!("Assigned chart {chart_instance} is not open"),
-                    )
-                })?;
-            let effective = state.effective_configuration(&draft.draft.calculation, &view)?;
-            let prepared = self
-                .engine
-                .resolve(
-                    &draft.draft.record,
-                    &effective.calculation.value,
-                    &effective.displayed_points.value,
-                    &effective.aspected_points.value,
-                )
-                .map_err(view_computation_error)?
-                .with_context(SnapshotContext {
-                    definition: None,
-                    records: Vec::new(),
-                    location_display_name: draft
-                        .draft
-                        .record
-                        .location
-                        .as_ref()
-                        .map(|location| location.display_name.clone()),
-                });
-            (prepared, effective)
-        };
         Ok((
             prepared,
             ViewCalculationPlan {
@@ -535,6 +735,372 @@ where
                 rotation,
             },
         ))
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn submit_biwheel_refresh(
+        &self,
+        state: &mut RealState,
+        view_id: ViewInstanceId,
+    ) -> AppResult<()> {
+        let session = state.session.as_ref().ok_or_else(|| {
+            AppError::new(
+                AppErrorKind::ViewComputation,
+                "No workspace session is active",
+            )
+        })?;
+        let view = session
+            .document
+            .views
+            .iter()
+            .find(|view| view.id == view_id)
+            .cloned()
+            .ok_or_else(|| {
+                AppError::new(
+                    AppErrorKind::NotFound,
+                    format!("View {view_id} was not found"),
+                )
+            })?;
+        let document =
+            resolve_typed_binding(&view.document, &state.catalog, ConfigurationLayer::View)
+                .map_err(view_resolution_error)?;
+        let assignments = session.effective_chart_assignments(view_id);
+        let required = document
+            .value
+            .chart_slots
+            .iter()
+            .filter(|slot| slot.required)
+            .map(|slot| {
+                assignments
+                    .get(&slot.id)
+                    .copied()
+                    .map(|chart| (slot.id.clone(), chart))
+                    .ok_or_else(|| {
+                        AppError::new(
+                            AppErrorKind::InvalidIntent,
+                            format!("Required slot {} is unassigned", slot.id),
+                        )
+                    })
+            })
+            .collect::<AppResult<Vec<_>>>()?;
+        if required.len() != 2 || required[0].1 == required[1].1 {
+            return Err(AppError::new(
+                AppErrorKind::InvalidIntent,
+                "A biwheel requires exactly two distinct saved chart assignments",
+            ));
+        }
+        let mut prepared = BTreeMap::new();
+        let mut plan = None;
+        for (slot, instance_id) in &required {
+            let preview = state
+                .chart_editor
+                .as_ref()
+                .filter(|editor| editor.instance_id() == *instance_id)
+                .map(|editor| &editor.last_valid)
+                .or_else(|| {
+                    session
+                        .draft_charts
+                        .iter()
+                        .find(|chart| chart.instance_id == *instance_id)
+                        .map(|chart| &chart.draft)
+                })
+                .map(|draft| mirabile_core::WorkingChart {
+                    title: draft.title.clone(),
+                    record: draft.record.clone(),
+                    calculation: draft.calculation.clone(),
+                    source_definition: None,
+                });
+            let (slot_prepared, effective) = if let Some(chart) = preview
+                .as_ref()
+                .or_else(|| session.document.working_charts.get(instance_id))
+            {
+                let effective = state.effective_configuration(&chart.calculation, &view)?;
+                let prepared = self
+                    .engine
+                    .resolve(
+                        &chart.record,
+                        &effective.calculation.value,
+                        &effective.displayed_points.value,
+                        &effective.aspected_points.value,
+                    )
+                    .map_err(view_computation_error)?
+                    .with_context(SnapshotContext {
+                        definition: None,
+                        records: Vec::new(),
+                        location_display_name: chart
+                            .record
+                            .location
+                            .as_ref()
+                            .map(|location| location.display_name.clone()),
+                    });
+                (prepared, effective)
+            } else {
+                let workspace_chart = session
+                    .document
+                    .chart_instances
+                    .iter()
+                    .find(|chart| chart.instance_id() == *instance_id)
+                    .ok_or_else(|| {
+                        AppError::new(AppErrorKind::InvalidIntent, "Biwheel charts must be saved")
+                    })?;
+                let mut definition = state
+                    .catalog
+                    .chart_definition(workspace_chart.definition)
+                    .cloned()
+                    .ok_or_else(|| {
+                        not_found_for_view("ChartDefinition", workspace_chart.definition)
+                    })?;
+                let record_id = match definition.payload.source {
+                    ChartSource::Radix { record } => record,
+                    ChartSource::Derived { .. } => {
+                        return Err(AppError::new(
+                            AppErrorKind::InvalidIntent,
+                            "Derived biwheel charts are not supported",
+                        ));
+                    }
+                };
+                let record = state
+                    .catalog
+                    .chart_record(record_id)
+                    .cloned()
+                    .ok_or_else(|| not_found_for_view("ChartRecord", record_id))?;
+                let effective =
+                    state.effective_configuration(&definition.payload.calculation, &view)?;
+                definition.payload.calculation = effective.calculation.value.clone();
+                let slot_prepared = self
+                    .engine
+                    .prepare(
+                        &definition,
+                        &record,
+                        &effective.displayed_points.value,
+                        &effective.aspected_points.value,
+                    )
+                    .map_err(view_computation_error)?;
+                (slot_prepared, effective)
+            };
+            if plan.is_none() {
+                plan = Some(ViewCalculationPlan {
+                    displayed_points: effective.displayed_points.value,
+                    aspected_points: effective.aspected_points.value,
+                    aspect_set: effective.aspect_set.value,
+                    analysis: effective.analysis.value,
+                    wheel: effective.wheel.value,
+                    theme: effective.theme.value,
+                    rotation: view.overrides.rotation,
+                });
+            }
+            prepared.insert(slot.clone(), slot_prepared);
+        }
+        let plan = plan.expect("two required slots produce a plan");
+        let generation = state
+            .views
+            .get(&view_id)
+            .and_then(|runtime| runtime.multi.as_ref())
+            .map_or(1, |multi| multi.generation.saturating_add(1));
+        state
+            .inflight
+            .retain(|_, pending| pending.view_id != view_id);
+        let mut expected_map = BTreeMap::new();
+        let mut cached = Vec::new();
+        for (slot, slot_prepared) in &prepared {
+            let request_id = state.next_request_id;
+            state.next_request_id = request_id
+                .next()
+                .map_err(|error| AppError::new(AppErrorKind::Unavailable, error.to_string()))?;
+            let expected = ExpectedCalculation {
+                request_id,
+                calc_key: slot_prepared.calc_key.clone(),
+                analysis_key: AnalysisKey::derive(
+                    std::slice::from_ref(&slot_prepared.calc_key),
+                    &plan.aspected_points,
+                    &plan.aspect_set,
+                    &plan.analysis,
+                )
+                .map_err(view_computation_error)?,
+            };
+            expected_map.insert(slot.clone(), expected.clone());
+            if let Some(calculation) = state.cache.calculation(&slot_prepared.calc_key).cloned() {
+                cached.push(PendingCachedMulti {
+                    view_id,
+                    slot: slot.clone(),
+                    generation,
+                    expected,
+                    calculation,
+                });
+            } else {
+                self.runtime
+                    .submit(CalculationWorkerRequest {
+                        protocol_version: WorkerProtocolVersion::CURRENT,
+                        request_id,
+                        calc_key: slot_prepared.calc_key.clone(),
+                        backend: self.engine.backend_descriptor().fingerprint.clone(),
+                        request: slot_prepared.request.clone(),
+                    })
+                    .map_err(|error| AppError::new(AppErrorKind::ViewComputation, error.message))?;
+                state.inflight.insert(
+                    request_id,
+                    PendingViewCalculation {
+                        view_id,
+                        slot: Some(slot.clone()),
+                        generation,
+                        prepared: slot_prepared.clone(),
+                        plan: plan.clone(),
+                    },
+                );
+            }
+        }
+        let runtime = state.views.entry(view_id).or_default();
+        runtime.expected = None;
+        runtime.multi = Some(MultiViewRuntime {
+            generation,
+            expected: expected_map,
+            prepared,
+            calculations: BTreeMap::new(),
+            plan,
+        });
+        runtime.computation = if runtime.scene.is_some() {
+            ViewComputationState::Refreshing
+        } else {
+            ViewComputationState::Loading
+        };
+        for item in cached {
+            state
+                .pending
+                .push_back(PendingWork::CompleteCachedMulti(Box::new(item)));
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn finish_multi_if_ready(state: &mut RealState, view_id: ViewInstanceId) -> AppResult<()> {
+        let Some(multi) = state
+            .views
+            .get(&view_id)
+            .and_then(|runtime| runtime.multi.as_ref())
+        else {
+            return Ok(());
+        };
+        if multi.calculations.len() != multi.expected.len() {
+            return state.advance();
+        }
+        let multi = multi.clone();
+        let mut slots = multi.prepared.keys().cloned().collect::<Vec<_>>();
+        let primary_slot = multi
+            .plan
+            .wheel
+            .rings
+            .iter()
+            .find(|ring| ring.point_role == mirabile_core::PointRole::Primary)
+            .map(|ring| &ring.chart_slot);
+        slots.sort_by_key(|slot| i32::from(Some(slot) != primary_slot));
+        let radix_slot = slots[0].clone();
+        let comparison_slot = slots[1].clone();
+        let radix = CalculationEngine::snapshot(
+            multi.prepared.get(&radix_slot).expect("prepared radix"),
+            multi
+                .calculations
+                .get(&radix_slot)
+                .expect("calculated radix")
+                .clone(),
+        );
+        let comparison = CalculationEngine::snapshot(
+            multi
+                .prepared
+                .get(&comparison_slot)
+                .expect("prepared comparison"),
+            multi
+                .calculations
+                .get(&comparison_slot)
+                .expect("calculated comparison")
+                .clone(),
+        );
+        let radix_points =
+            state.slot_aspected_points(view_id, &radix_slot, &multi.plan.aspected_points);
+        let comparison_points =
+            state.slot_aspected_points(view_id, &comparison_slot, &multi.plan.aspected_points);
+        let radix_analysis = AspectAnalyzer::analyze(
+            &radix,
+            &radix_points,
+            &multi.plan.aspect_set,
+            &multi.plan.analysis,
+        )
+        .map_err(view_computation_error)?;
+        let comparison_analysis = AspectAnalyzer::analyze(
+            &comparison,
+            &comparison_points,
+            &multi.plan.aspect_set,
+            &multi.plan.analysis,
+        )
+        .map_err(view_computation_error)?;
+        let relationship = AspectAnalyzer::analyze_relationship_with_membership(
+            &radix_slot,
+            &radix,
+            &comparison_slot,
+            &comparison,
+            &radix_points,
+            &comparison_points,
+            &multi.plan.aspect_set,
+            &multi.plan.analysis,
+        )
+        .map_err(view_computation_error)?;
+        let mut layout = mirabile_engine::layout_biwheel_in_bounds(
+            radix_slot.clone(),
+            &radix,
+            &radix_analysis,
+            comparison_slot.clone(),
+            &comparison,
+            &comparison_analysis,
+            &relationship,
+            &multi.plan.displayed_points,
+            &multi.plan.wheel,
+            multi.plan.rotation,
+            mirabile_engine::WheelLayoutBounds::default(),
+        )
+        .map_err(view_computation_error)?;
+        let overrides = state
+            .session
+            .as_ref()
+            .and_then(|session| {
+                session
+                    .document
+                    .views
+                    .iter()
+                    .find(|view| view.id == view_id)
+            })
+            .map(|view| view.overrides.clone())
+            .unwrap_or_default();
+        layout.points.retain(|point| {
+            point.chart_slot.as_ref().is_none_or(|slot| {
+                !overrides.hidden_rings.contains(slot)
+                    && !overrides
+                        .hidden_points_by_slot
+                        .get(slot)
+                        .is_some_and(|points| points.contains(&point.point))
+                    && !overrides.hidden_points.contains(&point.point)
+            })
+        });
+        layout.aspects.retain(|aspect| match aspect.layer {
+            mirabile_engine::AspectLayer::RadixIntra => overrides.aspect_layers.radix_intra,
+            mirabile_engine::AspectLayer::ComparisonIntra => {
+                overrides.aspect_layers.comparison_intra
+            }
+            mirabile_engine::AspectLayer::CrossChart => overrides.aspect_layers.cross_chart,
+        });
+        render_key(&layout, &multi.plan.theme).map_err(view_computation_error)?;
+        let scene = Scene::from_wheel(&layout).with_theme(multi.plan.theme.clone());
+        let runtime = state.views.entry(view_id).or_default();
+        runtime.scene = Some(scene);
+        runtime.last_slot_keys = multi
+            .prepared
+            .iter()
+            .map(|(slot, prepared)| (slot.clone(), prepared.calc_key.clone()))
+            .collect();
+        runtime.semantic_calculation = multi.calculations.get(&radix_slot).cloned();
+        runtime.semantic_analysis = Some(radix_analysis);
+        runtime.multi = None;
+        runtime.computation = ViewComputationState::Fresh;
+        state.notice = Some(success("Biwheel computation completed"));
+        state.advance()
     }
 
     pub(super) fn finish_scene(
@@ -552,7 +1118,7 @@ where
         )
         .map_err(view_computation_error)?;
         state.cache.insert_analysis(analysis.clone());
-        let layout = mirabile_engine::layout_wheel_with_rotation(
+        let mut layout = mirabile_engine::layout_wheel_with_rotation(
             &snapshot,
             &analysis,
             &plan.displayed_points,
@@ -560,7 +1126,30 @@ where
             plan.rotation,
         )
         .map_err(view_computation_error)?;
+        if let Some(session) = state.session.as_ref()
+            && let Some(view) = session
+                .document
+                .views
+                .iter()
+                .find(|view| Some(view.id) == session.active_view)
+            && let Some(slot) = plan.wheel.rings.first().map(|ring| &ring.chart_slot)
+        {
+            let overrides = session
+                .temporary_view_overrides
+                .get(&view.id)
+                .unwrap_or(&view.overrides);
+            layout.points.retain(|point| {
+                !overrides.hidden_rings.contains(slot)
+                    && !overrides
+                        .hidden_points_by_slot
+                        .get(slot)
+                        .is_some_and(|hidden| hidden.contains(&point.point))
+            });
+            if !overrides.aspect_layers.radix_intra {
+                layout.aspects.clear();
+            }
+        }
         render_key(&layout, &plan.theme).map_err(view_computation_error)?;
-        Ok(Scene::from_wheel(&layout))
+        Ok(Scene::from_wheel(&layout).with_theme(plan.theme.clone()))
     }
 }

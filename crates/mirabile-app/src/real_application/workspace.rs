@@ -168,7 +168,7 @@ where
             || {
                 (
                     None,
-                    current_transits_session((self.clock)(), self.startup_calculation_profile),
+                    current_transits_session(self.now(), self.startup_calculation_profile),
                 )
             },
             |workspace| {
@@ -197,7 +197,7 @@ where
         let (workspace, session) = match target {
             WorkspaceSwitchTarget::New => (
                 None,
-                current_transits_session((self.clock)(), self.startup_calculation_profile),
+                current_transits_session(self.now(), self.startup_calculation_profile),
             ),
             WorkspaceSwitchTarget::Saved { resource_id } => {
                 let workspace = state
@@ -357,6 +357,7 @@ where
             ));
         }
         session.active_view = Some(view_id);
+        state.time_target = None;
         self.submit_active_view_refresh(&mut state)?;
         state.notice = Some(info("Active view changed and its projection is refreshing"));
         state.advance()
@@ -407,6 +408,12 @@ where
             let session = state.session.as_ref().ok_or_else(|| {
                 AppError::new(AppErrorKind::Unavailable, "No workspace session is active")
             })?;
+            if state.chart_editor.is_some() {
+                return Err(AppError::new(
+                    AppErrorKind::Unavailable,
+                    "Save or Cancel the chart editor before saving the workspace",
+                ));
+            }
             validate_durable_document_references(&session.document, &state.catalog).map_err(
                 |error| {
                     AppError::new(
@@ -505,31 +512,34 @@ where
             return state.advance();
         }
 
-        let mut state = self.state.borrow_mut();
-        state.next_timestamp = state.next_timestamp.saturating_add(1);
-        state
-            .catalog
-            .insert_current(CanonicalResource::WorkspaceDocument(next.clone()));
-        state.workspace = Some(next.clone());
-        state
-            .session
-            .as_mut()
-            .expect("ready application has a session")
-            .mark_saved(next.id, next.revision);
-        let switch_target = state.pending_workspace_switch.take();
-        if let Some(target) = switch_target {
-            self.activate_workspace_target(&mut state, target)?;
-            state.notice = Some(success(
-                "Workspace saved successfully and the requested workspace switch completed",
-            ));
-        } else {
-            state.notice = Some(success(if expected_revision.is_some() {
-                "Workspace saved as a new canonical revision"
+        {
+            let mut state = self.state.borrow_mut();
+            state.next_timestamp = state.next_timestamp.saturating_add(1);
+            state
+                .catalog
+                .insert_current(CanonicalResource::WorkspaceDocument(next.clone()));
+            state.workspace = Some(next.clone());
+            state
+                .session
+                .as_mut()
+                .expect("ready application has a session")
+                .mark_saved(next.id, next.revision);
+            let switch_target = state.pending_workspace_switch.take();
+            if let Some(target) = switch_target {
+                self.activate_workspace_target(&mut state, target)?;
+                state.notice = Some(success(
+                    "Workspace saved successfully and the requested workspace switch completed",
+                ));
             } else {
-                "Workspace saved as canonical revision one"
-            }));
+                state.notice = Some(success(if expected_revision.is_some() {
+                    "Workspace saved as a new canonical revision"
+                } else {
+                    "Workspace saved as canonical revision one"
+                }));
+            }
+            state.advance()?;
         }
-        state.advance()
+        self.remember_preferences(None).await
     }
 
     pub(super) fn set_temporary_point_hidden(
@@ -741,14 +751,42 @@ impl RealState {
                     "Chart opened in the working document and activated; save the workspace to persist membership",
                 ))
             }
-            AppIntent::CloseChart { instance_id } => Ok((
-                Command::CloseChart {
-                    instance_id: *instance_id,
-                },
-                true,
-                false,
-                "Chart closed in the working document; selection and slots were repaired and the workspace is dirty",
-            )),
+            AppIntent::CloseChart { instance_id } => {
+                for view in &workspace.views {
+                    let document = resolve_typed_binding(
+                        &view.document,
+                        &self.catalog,
+                        ConfigurationLayer::View,
+                    )
+                    .map_err(|error| {
+                        AppError::new(AppErrorKind::InvalidIntent, error.to_string())
+                    })?;
+                    let required_slots = document
+                        .value
+                        .chart_slots
+                        .iter()
+                        .filter(|slot| slot.required)
+                        .count();
+                    if required_slots > 1
+                        && document.value.chart_slots.iter().any(|slot| {
+                            slot.required && view.charts.get(&slot.id) == Some(instance_id)
+                        })
+                    {
+                        return Err(AppError::new(
+                            AppErrorKind::InvalidIntent,
+                            "A chart assigned to a required view slot cannot be closed; reassign or remove the view first",
+                        ));
+                    }
+                }
+                Ok((
+                    Command::CloseChart {
+                        instance_id: *instance_id,
+                    },
+                    true,
+                    false,
+                    "Chart closed in the working document; selection and slots were repaired and the workspace is dirty",
+                ))
+            }
             AppIntent::ActivateChart { instance_id } => Ok((
                 Command::SetActiveChart {
                     instance_id: Some(*instance_id),
@@ -814,6 +852,24 @@ impl RealState {
                         "A required chart slot cannot be cleared",
                     ));
                 }
+                let required_slot_count = document
+                    .value
+                    .chart_slots
+                    .iter()
+                    .filter(|slot| slot.required)
+                    .count();
+                if required_slot_count > 1
+                    && chart.is_some_and(|chart| {
+                        view.charts.iter().any(|(candidate_slot, candidate_chart)| {
+                            candidate_slot != slot && *candidate_chart == chart
+                        })
+                    })
+                {
+                    return Err(AppError::new(
+                        AppErrorKind::InvalidIntent,
+                        "The same chart cannot be assigned to both biwheel roles",
+                    ));
+                }
                 let notice = if chart.is_some_and(|chart| {
                     self.session
                         .as_ref()
@@ -847,7 +903,17 @@ impl RealState {
                     "Workspace Aspect Set binding changed; the workspace is dirty and analysis is refreshing",
                 ))
             }
-            AppIntent::BeginNewChart
+            AppIntent::Product(_)
+            | AppIntent::SetChartFavorite { .. }
+            | AppIntent::SetCompositionMode { .. }
+            | AppIntent::StepChartTime { .. }
+            | AppIntent::ChartNow { .. }
+            | AppIntent::ResetWorkingChart { .. }
+            | AppIntent::SwapChartSlots { .. }
+            | AppIntent::CreateWheelView { .. }
+            | AppIntent::ApplyViewDisplay { .. }
+            | AppIntent::ApplyViewDisplayPatch { .. }
+            | AppIntent::BeginNewChart
             | AppIntent::BeginSavedChartEdit { .. }
             | AppIntent::ApplyChartMutation(_)
             | AppIntent::SaveChartEditor

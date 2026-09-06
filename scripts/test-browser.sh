@@ -15,10 +15,18 @@ cleanup() {
     wait "${server_pid}" 2>/dev/null || true
   fi
   if [[ -n "${chromium_pid}" ]]; then
-    kill "${chromium_pid}" 2>/dev/null || true
+    kill -- "-${chromium_pid}" 2>/dev/null || true
     wait "${chromium_pid}" 2>/dev/null || true
   fi
-  rm -rf "${profile_dir}"
+  # Chromium helpers can finish profile writes just after their parent exits.
+  for _ in {1..20}; do
+    if rm -rf -- "${profile_dir}" 2>/dev/null; then
+      return
+    fi
+    sleep 0.1
+  done
+  echo "Could not remove isolated browser profile: ${profile_dir}" >&2
+  return 1
 }
 trap cleanup EXIT
 
@@ -62,6 +70,12 @@ if [[ "${server_ready}" != true ]]; then
   exit 1
 fi
 
+# Opt in on hosts with adequate /dev/shm when /tmp is constrained (including Snap).
+chromium_memory_args=(--disable-dev-shm-usage)
+if [[ "${MIRABILE_CHROMIUM_USE_DEV_SHM:-0}" == 1 ]]; then
+  chromium_memory_args=()
+fi
+
 chromium_bin="$(command -v chromium || command -v chromium-browser || true)"
 if [[ -z "${chromium_bin}" ]]; then
   echo "Chromium is required for the browser contract" >&2
@@ -70,11 +84,11 @@ fi
 
 debug_port="$(python3 -c 'import socket; value = socket.socket(); value.bind(("127.0.0.1", 0)); print(value.getsockname()[1]); value.close()')"
 
-"${chromium_bin}" \
+setsid "${chromium_bin}" \
   --headless=new \
   --no-sandbox \
   --disable-gpu \
-  --disable-dev-shm-usage \
+  "${chromium_memory_args[@]}" \
   --user-data-dir="${profile_dir}" \
   --remote-debugging-port="${debug_port}" \
   --remote-allow-origins='*' \

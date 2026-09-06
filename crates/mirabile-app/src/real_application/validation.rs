@@ -46,6 +46,7 @@ fn validate_session_chart_identities(
         .chart_instances
         .iter()
         .map(|chart| chart.instance_id)
+        .chain(session.document.working_charts.keys().copied())
         .collect::<BTreeSet<_>>();
     let mut draft_instances = BTreeSet::new();
     for (index, draft) in session.draft_charts.iter().enumerate() {
@@ -218,6 +219,7 @@ fn validate_document_references(
         .chart_instances
         .iter()
         .map(|chart| chart.instance_id)
+        .chain(document.working_charts.keys().copied())
         .collect::<BTreeSet<_>>();
 
     for (index, chart) in document.chart_instances.iter().enumerate() {
@@ -235,6 +237,21 @@ fn validate_document_references(
     }
 
     for (view_index, view) in document.views.iter().enumerate() {
+        if let Some(binding) = &view.points {
+            require_binding(binding, catalog, &format!("views[{view_index}].points"))?;
+        }
+        if let Some(binding) = &view.aspects {
+            require_binding(binding, catalog, &format!("views[{view_index}].aspects"))?;
+        }
+        if let Some(binding) = &view.analysis {
+            require_binding(binding, catalog, &format!("views[{view_index}].analysis"))?;
+        }
+        if let Some(binding) = &view.wheel {
+            require_binding(binding, catalog, &format!("views[{view_index}].wheel"))?;
+        }
+        if let Some(binding) = &view.theme {
+            require_binding(binding, catalog, &format!("views[{view_index}].theme"))?;
+        }
         let resolved_view =
             resolve_typed_binding(&view.document, catalog, ConfigurationLayer::View).map_err(
                 |error| {
@@ -265,7 +282,7 @@ fn validate_document_references(
                 ));
             }
         }
-        if require_complete_slots && !document.chart_instances.is_empty() {
+        if require_complete_slots && !saved_instances.is_empty() {
             for required in resolved_view
                 .value
                 .chart_slots
