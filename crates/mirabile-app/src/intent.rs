@@ -81,6 +81,7 @@ pub enum WorkspaceCompositionMutation {
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum AppIntent {
+    Product(crate::ProductAction),
     SetChartFavorite {
         definition_id: ResourceId,
         favorite: bool,
@@ -266,6 +267,7 @@ impl AppIntent {
     #[allow(clippy::too_many_lines)]
     pub fn semantic_summary(&self) -> String {
         match self {
+            Self::Product(action) => format!("product.{action:?}"),
             Self::SetChartFavorite {
                 definition_id,
                 favorite,

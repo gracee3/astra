@@ -269,7 +269,45 @@ where
         )
         .map_err(|error| AppError::new(AppErrorKind::InvalidIntent, error.to_string()))?
         .value;
+        let temporary = session.temporary_view_overrides.remove(&view_id);
         let view = &mut session.document.views[view_index];
+        if let Some(temporary) = temporary {
+            view.overrides = temporary;
+        }
+        let legacy_hidden = std::mem::take(&mut view.overrides.hidden_points);
+        for slot in view.charts.keys() {
+            let hidden = view
+                .overrides
+                .hidden_points_by_slot
+                .entry(slot.clone())
+                .or_default();
+            hidden.extend(legacy_hidden.iter().cloned());
+            hidden.sort();
+            hidden.dedup();
+        }
+        for (slot, membership) in patch.aspect_membership {
+            let slot = mirabile_core::ChartSlotId::new(&slot)
+                .map_err(|error| AppError::new(AppErrorKind::InvalidIntent, error.to_string()))?;
+            if !view.charts.contains_key(&slot) {
+                return Err(AppError::new(
+                    AppErrorKind::InvalidIntent,
+                    "Aspect target slot is not assigned",
+                ));
+            }
+            let excluded = view
+                .overrides
+                .excluded_aspected_points_by_slot
+                .entry(slot)
+                .or_default();
+            for (point, included) in membership {
+                if included {
+                    excluded.retain(|candidate| candidate != &point);
+                } else if !excluded.contains(&point) {
+                    excluded.push(point);
+                }
+            }
+            excluded.sort();
+        }
         for (slot, visibility) in patch.point_visibility {
             let slot = mirabile_core::ChartSlotId::new(&slot)
                 .map_err(|error| AppError::new(AppErrorKind::InvalidIntent, error.to_string()))?;

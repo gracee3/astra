@@ -57,7 +57,7 @@ pub(super) fn ViewHost(model: RwSignal<AppReadModel>) -> impl IntoView {
                                 {matches!(computation, ViewComputationState::Refreshing).then(|| view! {
                                     <div class="refresh-overlay" role="status" aria-live="polite">
                                         <span class="pulse-dot" aria-hidden="true"></span>
-                                        "Refreshing analysis · last good Scene retained"
+                                        "Updating"
                                     </div>
                                 })}
                             </div>

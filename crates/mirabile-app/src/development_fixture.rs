@@ -143,6 +143,10 @@ pub(crate) fn session(unix_millis: i64, include_emmy: bool) -> crate::WorkspaceS
     if let ResourceBinding::Inline { value } = &mut view.document {
         value.chart_slots[0].label = "Inner".into();
     }
+    if let ResourceBinding::Inline { value } = &mut session.document.profile.wheel {
+        value.houses.show_cusps = true;
+        value.houses.show_numbers = true;
+    }
     if include_emmy {
         let emmy = InstanceId::new();
         session

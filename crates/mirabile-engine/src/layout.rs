@@ -424,6 +424,7 @@ pub fn layout_biwheel_in_bounds(
         })
         .collect::<Vec<_>>();
     output.points.extend(comparison_points);
+    separate_biwheel_labels(&mut output);
     output.aspects.append(&mut comparison_aspects);
     output.aspects.append(&mut cross);
     output.rings = vec![
@@ -448,6 +449,51 @@ pub fn layout_biwheel_in_bounds(
     ];
     output.key = LayoutKey::derive(&output, "professional-biwheel-layout-v1")?;
     Ok(output)
+}
+
+// Both rings share the label area; resolve their combined horizontal text boxes.
+fn separate_biwheel_labels(layout: &mut WheelLayout) {
+    let mut order = (0..layout.points.len()).collect::<Vec<_>>();
+    order.sort_by(|a, b| {
+        layout.points[*a]
+            .label_y
+            .total_cmp(&layout.points[*b].label_y)
+            .then(a.cmp(b))
+    });
+    let span = |point: &PointMarker| {
+        let left = if point.label_x < layout.width * 0.28 {
+            point.label_x
+        } else if point.label_x > layout.width * 0.72 {
+            point.label_x - point.label_width
+        } else {
+            point.label_x - point.label_width / 2.0
+        };
+        (left - 4.0, left + point.label_width + 12.0)
+    };
+    for (position, index) in order.iter().enumerate() {
+        let (left, right) = span(&layout.points[*index]);
+        let mut y = layout.points[*index].label_y;
+        for previous in &order[..position] {
+            let (other_left, other_right) = span(&layout.points[*previous]);
+            if left < other_right && right > other_left {
+                y = y.max(layout.points[*previous].label_y + 16.0);
+            }
+        }
+        let point = &mut layout.points[*index];
+        if (point.label_y - y).abs() > 0.1 {
+            point.label_y = y;
+            point.leader = Some(LineGeometry {
+                x1: point.x,
+                y1: point.y,
+                x2: point.label_x,
+                y2: y - 7.0,
+            });
+            point.label_radius = (point.label_x - layout.center_x).hypot(y - layout.center_y);
+            point.label_angle_degrees = (y - layout.center_y)
+                .atan2(point.label_x - layout.center_x)
+                .to_degrees();
+        }
+    }
 }
 
 #[allow(clippy::too_many_lines)]

@@ -168,7 +168,7 @@ where
             || {
                 (
                     None,
-                    current_transits_session((self.clock)(), self.startup_calculation_profile),
+                    current_transits_session(self.now(), self.startup_calculation_profile),
                 )
             },
             |workspace| {
@@ -197,7 +197,7 @@ where
         let (workspace, session) = match target {
             WorkspaceSwitchTarget::New => (
                 None,
-                current_transits_session((self.clock)(), self.startup_calculation_profile),
+                current_transits_session(self.now(), self.startup_calculation_profile),
             ),
             WorkspaceSwitchTarget::Saved { resource_id } => {
                 let workspace = state
@@ -357,6 +357,7 @@ where
             ));
         }
         session.active_view = Some(view_id);
+        state.time_target = None;
         self.submit_active_view_refresh(&mut state)?;
         state.notice = Some(info("Active view changed and its projection is refreshing"));
         state.advance()
@@ -902,7 +903,8 @@ impl RealState {
                     "Workspace Aspect Set binding changed; the workspace is dirty and analysis is refreshing",
                 ))
             }
-            AppIntent::SetChartFavorite { .. }
+            AppIntent::Product(_)
+            | AppIntent::SetChartFavorite { .. }
             | AppIntent::SetCompositionMode { .. }
             | AppIntent::StepChartTime { .. }
             | AppIntent::ChartNow { .. }

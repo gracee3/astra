@@ -22,7 +22,7 @@ impl<R: ResourceRepository + Clone, C: CalculationRuntime> RealApplication<R, C>
     }
 
     pub(super) fn chart_now(&self, view_id: ViewInstanceId, slot: ChartSlotId) -> AppResult<()> {
-        let now = (self.clock)();
+        let now = self.now();
         self.change_working_chart(view_id, slot, |chart| {
             if chart.record.time.calendar != mirabile_core::CalendarSpec::ProlepticGregorian {
                 return Err(AppError::new(
@@ -235,11 +235,13 @@ impl<R: ResourceRepository + Clone, C: CalculationRuntime> RealApplication<R, C>
 }
 
 impl<R: ResourceRepository + Clone, C: CalculationRuntime> RealApplication<R, C> {
+    #[allow(clippy::too_many_lines)]
     pub(super) fn set_composition_mode(
         &self,
         view_id: ViewInstanceId,
         biwheel: bool,
     ) -> AppResult<()> {
+        use mirabile_core::{ChartSlot, PointRole, ResourceBinding, RingGeometry, RingSpec};
         let mut state = self.state.borrow_mut();
         if state.chart_editor.is_some() {
             return Err(AppError::new(
@@ -248,26 +250,86 @@ impl<R: ResourceRepository + Clone, C: CalculationRuntime> RealApplication<R, C>
             ));
         }
         let mut session = state.session()?.clone();
-        let assignments = session.effective_chart_assignments(view_id);
-        let view = session
+        let index = session
             .document
             .views
-            .iter_mut()
-            .find(|view| view.id == view_id)
+            .iter()
+            .position(|view| view.id == view_id)
             .ok_or_else(|| AppError::new(AppErrorKind::NotFound, "View not found"))?;
         let mut document = super::resolve_typed_binding(
-            &view.document,
+            &session.document.views[index].document,
             &state.catalog,
             super::ConfigurationLayer::View,
         )
         .map_err(|error| AppError::new(AppErrorKind::InvalidIntent, error.to_string()))?
         .value;
+        if biwheel && document.chart_slots.len() == 1 {
+            let inner = document.chart_slots[0].id.clone();
+            let outer = ChartSlotId::new(if inner.as_str() == "comparison" {
+                "outer"
+            } else {
+                "comparison"
+            })
+            .expect("built-in slot");
+            document.chart_slots.push(ChartSlot {
+                id: outer.clone(),
+                label: "Outer".into(),
+                required: true,
+            });
+            let now = InstanceId::new();
+            session
+                .document
+                .working_charts
+                .insert(now, crate::development_fixture::washington_now(self.now()));
+            session.document.views[index]
+                .charts
+                .insert(outer.clone(), now);
+            let mut wheel = super::resolve_typed_binding(
+                session.document.views[index]
+                    .wheel
+                    .as_ref()
+                    .unwrap_or(&session.document.profile.wheel),
+                &state.catalog,
+                super::ConfigurationLayer::View,
+            )
+            .map_err(|error| AppError::new(AppErrorKind::InvalidIntent, error.to_string()))?
+            .value;
+            wheel.rings = vec![
+                RingSpec {
+                    chart_slot: inner,
+                    point_role: PointRole::Primary,
+                    geometry: RingGeometry {
+                        inner_radius: 108.0,
+                        outer_radius: 124.0,
+                    },
+                },
+                RingSpec {
+                    chart_slot: outer,
+                    point_role: PointRole::Comparison,
+                    geometry: RingGeometry {
+                        inner_radius: 134.0,
+                        outer_radius: 150.0,
+                    },
+                },
+            ];
+            session.document.views[index].wheel = Some(ResourceBinding::Inline { value: wheel });
+            session.document.views[index].overrides.aspect_layers =
+                mirabile_core::AspectLayerVisibility {
+                    radix_intra: false,
+                    comparison_intra: false,
+                    cross_chart: true,
+                };
+        }
+        if document.chart_slots.len() == 1 && !biwheel {
+            return Ok(());
+        }
         if document.chart_slots.len() != 2 {
             return Err(AppError::new(
                 AppErrorKind::InvalidIntent,
-                "Composition mode requires a two-slot wheel",
+                "Composition mode requires a one- or two-slot wheel",
             ));
         }
+        let assignments = session.effective_chart_assignments(view_id);
         if biwheel
             && (assignments.len() != 2
                 || assignments.values().next() == assignments.values().nth(1))
@@ -278,7 +340,10 @@ impl<R: ResourceRepository + Clone, C: CalculationRuntime> RealApplication<R, C>
             ));
         }
         document.chart_slots[1].required = biwheel;
-        view.document = mirabile_core::ResourceBinding::Inline { value: document };
+        session.document.views[index].document = ResourceBinding::Inline { value: document };
+        super::validation::validate_session_references(&session, &state.catalog)
+            .map_err(|error| AppError::new(AppErrorKind::InvalidIntent, error.to_string()))?;
+        state.time_target = None;
         session.mark_document_dirty();
         state.session = Some(session);
         self.refresh_working_view(&mut state)?;
@@ -349,7 +414,7 @@ impl<R: ResourceRepository + Clone, C: CalculationRuntime> RealApplication<R, C>
 }
 
 impl<R: ResourceRepository + Clone, C: CalculationRuntime> RealApplication<R, C> {
-    fn refresh_working_view(&self, state: &mut super::RealState) -> AppResult<()> {
+    pub(super) fn refresh_working_view(&self, state: &mut super::RealState) -> AppResult<()> {
         if let Err(error) = self.submit_active_view_refresh(state) {
             if let Some(view_id) = state.session()?.active_view {
                 let runtime = state.views.entry(view_id).or_default();

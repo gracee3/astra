@@ -141,6 +141,8 @@ pub struct SlotPointVisibilityV1 {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct ViewDisplayPatchV1 {
     #[serde(default)]
+    pub aspect_membership: BTreeMap<String, BTreeMap<PointId, bool>>,
+    #[serde(default)]
     pub point_visibility: BTreeMap<String, SlotPointVisibilityV1>,
     #[serde(default)]
     pub ring_visibility: BTreeMap<String, bool>,

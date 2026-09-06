@@ -175,6 +175,8 @@ pub struct ChartEditorReadModel {
 
 #[derive(Clone)]
 pub(crate) struct ChartAuthoringEditor {
+    pub destination: Option<(crate::ViewInstanceId, crate::ChartSlotId)>,
+    pub working_source: Option<InstanceId>,
     pub target: ChartEditorTarget,
     pub state: ChartEditorState,
     draft: ChartAuthoringDraft,
@@ -266,6 +268,8 @@ impl ChartAuthoringEditor {
             .materialize()
             .expect("application-owned new chart defaults are complete");
         Self {
+            destination: None,
+            working_source: None,
             target: ChartEditorTarget::New { instance_id },
             state: ChartEditorState::Clean,
             draft,
@@ -335,6 +339,8 @@ impl ChartAuthoringEditor {
                 .collect::<Vec<_>>(),
         );
         Ok(Self {
+            destination: None,
+            working_source: None,
             target: ChartEditorTarget::Saved {
                 instance_id,
                 record_id: record.id,

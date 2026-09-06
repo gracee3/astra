@@ -37,7 +37,7 @@ where
         let instance_id = InstanceId::new();
         let editor = crate::ChartAuthoringEditor::new(
             instance_id,
-            crate::startup::utc_civil_datetime((self.clock)()),
+            crate::startup::utc_civil_datetime(self.now()),
             self.engine
                 .backend_descriptor()
                 .authoring
@@ -272,6 +272,15 @@ where
     }
 
     pub(super) fn begin_save_chart_editor(&self) -> AppResult<()> {
+        if self
+            .state
+            .borrow()
+            .chart_editor
+            .as_ref()
+            .is_some_and(|editor| editor.working_source.is_some())
+        {
+            return self.save_working_editor();
+        }
         let (instance_id, is_new) = {
             let state = self.state.borrow();
             let editor = state.chart_editor.as_ref().ok_or_else(|| {
@@ -640,47 +649,54 @@ where
             return state.advance();
         }
 
-        let mut state = self.state.borrow_mut();
-        state.saving_chart_drafts.remove(&instance_id);
-        if state
-            .chart_editor
-            .as_ref()
-            .is_some_and(|editor| editor.instance_id() == instance_id)
         {
-            state.chart_editor = None;
+            let mut state = self.state.borrow_mut();
+            state.saving_chart_drafts.remove(&instance_id);
+            if state
+                .chart_editor
+                .as_ref()
+                .is_some_and(|editor| editor.instance_id() == instance_id)
+            {
+                state.chart_editor = None;
+            }
+            state.next_timestamp = state.next_timestamp.saturating_add(1);
+            state
+                .catalog
+                .insert_current(CanonicalResource::ChartRecord(record));
+            state
+                .catalog
+                .insert_current(CanonicalResource::ChartDefinition(definition.clone()));
+            let session = state
+                .session
+                .as_mut()
+                .expect("a ready application has a workspace session");
+            session.document.working_charts.remove(&instance_id);
+            session
+                .draft_charts
+                .retain(|chart| chart.instance_id != instance_id);
+            session
+                .document
+                .chart_instances
+                .push(WorkspaceDocumentChart {
+                    instance_id,
+                    definition: definition.id,
+                });
+            session.promote_draft_assignments(instance_id);
+            session.mark_document_dirty();
+            state.notice = Some(success(
+                "ChartRecord and ChartDefinition were created atomically; save the workspace to persist membership",
+            ));
+            state.advance()?;
         }
-        state.next_timestamp = state.next_timestamp.saturating_add(1);
-        state
-            .catalog
-            .insert_current(CanonicalResource::ChartRecord(record));
-        state
-            .catalog
-            .insert_current(CanonicalResource::ChartDefinition(definition.clone()));
-        let session = state
-            .session
-            .as_mut()
-            .expect("a ready application has a workspace session");
-        session.document.working_charts.remove(&instance_id);
-        session
-            .draft_charts
-            .retain(|chart| chart.instance_id != instance_id);
-        session
-            .document
-            .chart_instances
-            .push(WorkspaceDocumentChart {
-                instance_id,
-                definition: definition.id,
-            });
-        session.promote_draft_assignments(instance_id);
-        session.mark_document_dirty();
-        state.notice = Some(success(
-            "ChartRecord and ChartDefinition were created atomically; save the workspace to persist membership",
-        ));
-        state.advance()
+        self.remember_preferences(Some(definition.id)).await
     }
 
     pub(super) fn cancel_chart_draft(&self, instance_id: InstanceId) -> AppResult<()> {
         let mut state = self.state.borrow_mut();
+        let destination = state
+            .chart_editor
+            .as_ref()
+            .and_then(|editor| editor.destination.clone());
         let session = state.session.as_mut().ok_or_else(|| {
             AppError::new(AppErrorKind::Unavailable, "No workspace session is active")
         })?;
@@ -704,12 +720,17 @@ where
         session.selected_charts.retain(|id| *id != instance_id);
         session.remove_draft_assignments(instance_id);
         if session.active_chart == Some(instance_id) {
-            session.active_chart = session
-                .document
-                .chart_instances
-                .first()
-                .map(|chart| chart.instance_id)
-                .or_else(|| session.draft_charts.first().map(|chart| chart.instance_id));
+            session.active_chart = destination
+                .as_ref()
+                .and_then(|(view, slot)| session.effective_chart_assignment(*view, slot))
+                .or_else(|| {
+                    session
+                        .document
+                        .chart_instances
+                        .first()
+                        .map(|chart| chart.instance_id)
+                        .or_else(|| session.draft_charts.first().map(|chart| chart.instance_id))
+                });
         }
         if refresh_active_view {
             self.submit_active_view_refresh(&mut state)?;

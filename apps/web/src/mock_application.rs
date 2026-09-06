@@ -381,6 +381,7 @@ impl MockState {
             .expect("fixture active view exists");
 
         AppReadModel {
+            product: mirabile_app::ProductReadModel::default(),
             local_preferences: mirabile_app::LocalPreferences::default(),
             version: self.version,
             status: self.status.clone(),
@@ -671,7 +672,8 @@ impl MockState {
     fn apply(&mut self, intent: AppIntent) -> AppResult<()> {
         self.notice = None;
         match intent {
-            AppIntent::SetChartFavorite { .. }
+            AppIntent::Product(_)
+            | AppIntent::SetChartFavorite { .. }
             | AppIntent::SetCompositionMode { .. }
             | AppIntent::StepChartTime { .. }
             | AppIntent::ChartNow { .. }

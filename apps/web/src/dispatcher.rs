@@ -228,7 +228,7 @@ impl CoordinatorState {
         self.recorder.set(None);
         let state = self.clone();
         leptos::task::spawn_local(async move {
-            state.execute_macro(document).await;
+            Box::pin(state.execute_macro(document)).await;
         });
     }
 

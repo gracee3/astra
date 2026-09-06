@@ -19,10 +19,17 @@ where
     pub(super) fn read_model(&self) -> AppResult<AppReadModel> {
         let state = self.state.borrow();
         let mut model = state.read_model()?;
-        let complete_location = state
-            .chart_editor
-            .as_ref()
-            .is_some_and(crate::ChartAuthoringEditor::location_complete);
+        let complete_location = state.chart_editor.as_ref().map_or_else(
+            || {
+                model
+                    .product
+                    .slots
+                    .iter()
+                    .find(|slot| Some(&slot.slot) == model.product.time_target.as_ref())
+                    .is_some_and(|slot| slot.record.location.is_some())
+            },
+            crate::ChartAuthoringEditor::location_complete,
+        );
         let authoring = AuthoringCapabilitiesReadModel::from_backend(
             self.engine.backend_descriptor(),
             complete_location,
@@ -207,6 +214,7 @@ impl RealState {
             .repository_read_model(self.repository_selection.as_ref());
         repository.deletion = self.repository_deletion_read_model();
         Ok(AppReadModel {
+            product: self.product_read_model(),
             local_preferences: self.preferences.clone(),
             version: self.version,
             status: self.status.clone(),

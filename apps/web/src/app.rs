@@ -16,7 +16,6 @@ use crate::{
     diagnostics::Diagnostics,
     dispatcher::{WorkbenchCoordinator, event_target_is_text_entry, execute_command},
     inspector::Inspector,
-    view_host::ViewHost,
     workbench_controls::{InvalidBufferRegistry, invalid_buffer_registry, resource_save_pending},
     workspace_rail::WorkspaceRail,
 };
@@ -28,7 +27,17 @@ pub fn App() -> impl IntoView {
     #[cfg(all(target_arch = "wasm32", feature = "workbench-automation"))]
     let application: Rc<dyn Application> = automation_configuration.as_ref().map_or_else(
         || Rc::new(RealApplication::browser_default()) as Rc<dyn Application>,
-        |configuration| Rc::new(RealApplication::indexed_db(&configuration.database_name)),
+        |configuration| {
+            let mut app = if configuration.legacy_startup {
+                RealApplication::indexed_db(&configuration.database_name)
+            } else {
+                RealApplication::indexed_db_product(&configuration.database_name)
+            };
+            if let Some(clock) = configuration.fixed_clock {
+                app = app.with_fixed_clock(clock);
+            }
+            Rc::new(app)
+        },
     );
     #[cfg(all(target_arch = "wasm32", not(feature = "workbench-automation")))]
     let application: Rc<dyn Application> = Rc::new(RealApplication::browser_default());
@@ -36,6 +45,7 @@ pub fn App() -> impl IntoView {
     let application: Rc<dyn Application> = Rc::new(MockApplication::new());
     let model = RwSignal::new(AppReadModel::initializing());
     let dispatcher = WorkbenchCoordinator::new(application, model);
+    let status = Memo::new(move |_| model.get().status);
     #[cfg(all(target_arch = "wasm32", feature = "workbench-automation"))]
     if let Some(configuration) = automation_configuration {
         crate::automation_bridge::install(model, dispatcher, &configuration.database_name);
@@ -61,7 +71,7 @@ pub fn App() -> impl IntoView {
 
     view! {
         <div class="app-shell">
-            {move || match model.get().status {
+            {move || match status.get() {
                 ApplicationStatus::Initializing => view! {
                     <main class="startup-state" aria-labelledby="startup-title">
                         <p class="brand-mark">"MIRABILE"</p>
@@ -106,6 +116,20 @@ pub fn App() -> impl IntoView {
 
 #[component]
 fn ReadyShell(
+    model: RwSignal<AppReadModel>,
+    dispatcher: WorkbenchCoordinator,
+    invalid_aspect_buffers: RwSignal<BTreeSet<String>>,
+) -> impl IntoView {
+    view! {
+        <crate::product_pages::ProductPages model dispatcher />
+        <details class="product-developer"><summary data-mirabile-control="product.developer" data-mirabile-address="product.developer" data-mirabile-kind="action" data-mirabile-enabled="true">"Developer Tools"</summary>
+            <LegacyShell model dispatcher invalid_aspect_buffers />
+        </details>
+    }
+}
+
+#[component]
+fn LegacyShell(
     model: RwSignal<AppReadModel>,
     dispatcher: WorkbenchCoordinator,
     invalid_aspect_buffers: RwSignal<BTreeSet<String>>,
@@ -174,7 +198,6 @@ fn ReadyShell(
         </div>
 
         <div class="workstation professional-workstation" aria-label="Live chart wheel and supporting controls">
-            <ViewHost model />
             <details class="surface-drawer workspace-surface" open>
                 <summary
                     class="surface-summary"

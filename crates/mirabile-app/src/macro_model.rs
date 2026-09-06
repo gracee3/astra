@@ -832,7 +832,8 @@ impl SemanticActionV1 {
             }
             AppIntent::SaveResourceDraft { kind } => Self::SaveResourceDraft { kind: *kind },
             AppIntent::CancelResourceDraft { kind } => Self::CancelResourceDraft { kind: *kind },
-            AppIntent::SetChartFavorite { .. }
+            AppIntent::Product(_)
+            | AppIntent::SetChartFavorite { .. }
             | AppIntent::SetCompositionMode { .. }
             | AppIntent::StepChartTime { .. }
             | AppIntent::ChartNow { .. }

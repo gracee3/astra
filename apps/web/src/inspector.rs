@@ -8,7 +8,6 @@ use mirabile_app::{
     SlotAssignmentSource, ThemeSelectionV1, ViewDisplayPatchV1,
 };
 
-use crate::chart_editor::ChartAuthoring;
 use crate::dispatcher::{WorkbenchCoordinator, reset_aspect_buffers};
 use crate::workbench_controls::{
     BufferedField, BufferedInputKind, BufferedNumberField, ValidatedField, invalid_buffer_registry,
@@ -69,7 +68,7 @@ pub(super) fn Inspector(
             </section>
 
             <div id="chart-tab-panel" role="tabpanel" hidden=move || active_tab.get() != "chart">
-                <ChartAuthoring model dispatcher />
+                <p>"Use the Charts page to edit chart facts."</p>
             </div>
 
             <section id="display-tab-panel" role="tabpanel" class="inspector-section" aria-labelledby="display-title"

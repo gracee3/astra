@@ -13,6 +13,7 @@ use crate::{
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AppReadModel {
+    pub product: crate::ProductReadModel,
     pub local_preferences: mirabile_store::LocalPreferences,
     pub version: ProjectionVersion,
     pub status: ApplicationStatus,
@@ -36,6 +37,7 @@ pub struct AppReadModel {
 impl AppReadModel {
     pub fn initializing() -> Self {
         Self {
+            product: crate::ProductReadModel::default(),
             local_preferences: mirabile_store::LocalPreferences::default(),
             version: ProjectionVersion::INITIAL,
             status: ApplicationStatus::Initializing,

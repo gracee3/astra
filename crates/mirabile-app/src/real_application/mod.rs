@@ -58,6 +58,7 @@ mod configuration;
 mod deletion;
 mod editing;
 mod hydration;
+mod product;
 mod projection;
 mod resource_editing;
 mod state;
@@ -80,6 +81,7 @@ pub struct RealApplication<R, C = InlineCalculationRuntime<DeterministicBackend>
     startup_policy: StartupPolicy,
     startup_calculation_profile: StartupCalculationProfile,
     clock: Clock,
+    fixed_clock: Option<i64>,
     runtime_receive_gate: Mutex<()>,
     state: RefCell<RealState>,
 }
@@ -137,6 +139,15 @@ where
         )
     }
 
+    pub fn with_fixed_clock(mut self, unix_millis: i64) -> Self {
+        self.fixed_clock = Some(unix_millis);
+        self
+    }
+
+    fn now(&self) -> i64 {
+        self.fixed_clock.unwrap_or_else(self.clock)
+    }
+
     fn with_runtime_startup_profile_and_clock(
         repository: R,
         runtime: C,
@@ -160,6 +171,7 @@ where
             startup_policy,
             startup_calculation_profile,
             clock,
+            fixed_clock: None,
             runtime_receive_gate: Mutex::new(()),
             state: RefCell::new(RealState::default()),
         }
@@ -345,8 +357,14 @@ impl RealApplication<IndexedDbRepositorySource, crate::WorkerCalculationRuntime>
         )
     }
 
+    pub fn indexed_db_product(database_name: impl Into<String>) -> Self {
+        let mut application = Self::indexed_db(database_name);
+        application.startup_policy = StartupPolicy::DevelopmentPair;
+        application
+    }
+
     pub fn browser_default() -> Self {
-        Self::indexed_db(DEFAULT_INDEXED_DB_NAME)
+        Self::indexed_db_product(DEFAULT_INDEXED_DB_NAME)
     }
 }
 
@@ -421,6 +439,48 @@ where
             _ => None,
         };
         match intent {
+            AppIntent::Product(action) => match action {
+                crate::ProductAction::SelectChart {
+                    view_id,
+                    slot,
+                    definition_id,
+                } => {
+                    self.select_product_chart(view_id, slot, definition_id)?;
+                    self.remember_preferences(Some(definition_id)).await?;
+                }
+                crate::ProductAction::BeginEditor {
+                    view_id,
+                    slot,
+                    edit,
+                } => self.begin_slot_editor(view_id, slot, edit)?,
+                crate::ProductAction::CastNow { view_id, slot } => {
+                    self.cast_product_now(view_id, slot)?;
+                }
+                crate::ProductAction::SetTimeTarget(slot) => {
+                    let mut state = self.state.borrow_mut();
+                    if !state
+                        .product_read_model()
+                        .slots
+                        .iter()
+                        .any(|candidate| candidate.active && candidate.slot == slot)
+                    {
+                        return Err(AppError::new(
+                            AppErrorKind::InvalidIntent,
+                            "Choose an active time target",
+                        ));
+                    }
+                    state.time_target = Some(slot);
+                    state.advance()?;
+                }
+                crate::ProductAction::SetCalculation {
+                    view_id,
+                    slot,
+                    calculation,
+                } => self.change_working_chart(view_id, slot, |chart| {
+                    chart.calculation = calculation;
+                    Ok(())
+                })?,
+            },
             AppIntent::SetChartFavorite {
                 definition_id,
                 favorite,
@@ -591,6 +651,7 @@ where
 }
 
 struct RealState {
+    time_target: Option<mirabile_core::ChartSlotId>,
     preferences: mirabile_store::LocalPreferences,
     version: ProjectionVersion,
     status: ApplicationStatus,

@@ -59,3 +59,8 @@ fn main() {
 fn main() {
     println!("the browser contract must run on wasm32-unknown-unknown");
 }
+
+#[cfg(not(feature = "browser-contract"))]
+mod product_pages;
+#[cfg(not(feature = "browser-contract"))]
+mod product_settings;

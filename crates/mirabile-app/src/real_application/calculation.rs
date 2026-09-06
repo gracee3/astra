@@ -360,7 +360,20 @@ where
         view_id: ViewInstanceId,
         result: AppResult<Scene>,
     ) -> AppResult<()> {
+        let primary_slot = state
+            .workspace()
+            .and_then(|workspace| state.resolve_view_documents(workspace).ok())
+            .and_then(|mut documents| documents.remove(&view_id))
+            .and_then(|document| document.chart_slots.into_iter().find(|slot| slot.required))
+            .map(|slot| slot.id);
         let runtime = state.views.entry(view_id).or_default();
+        if result.is_ok()
+            && let (Some(slot), Some(expected)) = (primary_slot, runtime.expected.as_ref())
+        {
+            runtime
+                .last_slot_keys
+                .insert(slot, expected.calc_key.clone());
+        }
         runtime.expected = None;
         match result {
             Ok(scene) => {
@@ -455,6 +468,9 @@ where
         plan.wheel
             .rings
             .retain(|ring| required.contains(&ring.chart_slot));
+        if let Some(slot) = required.first() {
+            plan.aspected_points = state.slot_aspected_points(view_id, slot, &plan.aspected_points);
+        }
         let request_id = state.next_request_id;
         state.next_request_id = request_id.next().map_err(|error| {
             AppError::new(
@@ -776,8 +792,27 @@ where
         let mut prepared = BTreeMap::new();
         let mut plan = None;
         for (slot, instance_id) in &required {
-            let (slot_prepared, effective) = if let Some(chart) =
-                session.document.working_charts.get(instance_id)
+            let preview = state
+                .chart_editor
+                .as_ref()
+                .filter(|editor| editor.instance_id() == *instance_id)
+                .map(|editor| &editor.last_valid)
+                .or_else(|| {
+                    session
+                        .draft_charts
+                        .iter()
+                        .find(|chart| chart.instance_id == *instance_id)
+                        .map(|chart| &chart.draft)
+                })
+                .map(|draft| mirabile_core::WorkingChart {
+                    title: draft.title.clone(),
+                    record: draft.record.clone(),
+                    calculation: draft.calculation.clone(),
+                    source_definition: None,
+                });
+            let (slot_prepared, effective) = if let Some(chart) = preview
+                .as_ref()
+                .or_else(|| session.document.working_charts.get(instance_id))
             {
                 let effective = state.effective_configuration(&chart.calculation, &view)?;
                 let prepared = self
@@ -979,26 +1014,31 @@ where
                 .expect("calculated comparison")
                 .clone(),
         );
+        let radix_points =
+            state.slot_aspected_points(view_id, &radix_slot, &multi.plan.aspected_points);
+        let comparison_points =
+            state.slot_aspected_points(view_id, &comparison_slot, &multi.plan.aspected_points);
         let radix_analysis = AspectAnalyzer::analyze(
             &radix,
-            &multi.plan.aspected_points,
+            &radix_points,
             &multi.plan.aspect_set,
             &multi.plan.analysis,
         )
         .map_err(view_computation_error)?;
         let comparison_analysis = AspectAnalyzer::analyze(
             &comparison,
-            &multi.plan.aspected_points,
+            &comparison_points,
             &multi.plan.aspect_set,
             &multi.plan.analysis,
         )
         .map_err(view_computation_error)?;
-        let relationship = AspectAnalyzer::analyze_relationship(
+        let relationship = AspectAnalyzer::analyze_relationship_with_membership(
             &radix_slot,
             &radix,
             &comparison_slot,
             &comparison,
-            &multi.plan.aspected_points,
+            &radix_points,
+            &comparison_points,
             &multi.plan.aspect_set,
             &multi.plan.analysis,
         )
@@ -1078,7 +1118,7 @@ where
         )
         .map_err(view_computation_error)?;
         state.cache.insert_analysis(analysis.clone());
-        let layout = mirabile_engine::layout_wheel_with_rotation(
+        let mut layout = mirabile_engine::layout_wheel_with_rotation(
             &snapshot,
             &analysis,
             &plan.displayed_points,
@@ -1086,6 +1126,29 @@ where
             plan.rotation,
         )
         .map_err(view_computation_error)?;
+        if let Some(session) = state.session.as_ref()
+            && let Some(view) = session
+                .document
+                .views
+                .iter()
+                .find(|view| Some(view.id) == session.active_view)
+            && let Some(slot) = plan.wheel.rings.first().map(|ring| &ring.chart_slot)
+        {
+            let overrides = session
+                .temporary_view_overrides
+                .get(&view.id)
+                .unwrap_or(&view.overrides);
+            layout.points.retain(|point| {
+                !overrides.hidden_rings.contains(slot)
+                    && !overrides
+                        .hidden_points_by_slot
+                        .get(slot)
+                        .is_some_and(|hidden| hidden.contains(&point.point))
+            });
+            if !overrides.aspect_layers.radix_intra {
+                layout.aspects.clear();
+            }
+        }
         render_key(&layout, &plan.theme).map_err(view_computation_error)?;
         Ok(Scene::from_wheel(&layout).with_theme(plan.theme.clone()))
     }

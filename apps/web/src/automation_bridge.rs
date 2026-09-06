@@ -8,6 +8,8 @@ pub(super) const BRIDGE_NAME: &str = "__mirabileWorkbenchV1";
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct AutomationConfiguration {
     pub database_name: String,
+    pub legacy_startup: bool,
+    pub fixed_clock: Option<i64>,
 }
 
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -23,6 +25,8 @@ pub(super) fn parse_configuration(
     if valid_database_name(database_name) {
         Ok(Some(AutomationConfiguration {
             database_name: database_name.to_owned(),
+            legacy_startup: false,
+            fixed_clock: None,
         }))
     } else {
         Err("automation database names must start with mirabile-workbench-e2e- or mirabile-workbench-dev- and contain only lowercase ASCII letters, digits, and hyphens".into())
@@ -52,7 +56,14 @@ pub(super) fn configuration_from_window() -> Option<AutomationConfiguration> {
         parameters.get("mirabileAutomation").as_deref(),
         parameters.get("database").as_deref(),
     ) {
-        Ok(configuration) => configuration,
+        Ok(configuration) => configuration.map(|mut config| {
+            config.legacy_startup =
+                parameters.get("startup").as_deref() == Some("current_transits");
+            config.fixed_clock = parameters
+                .get("fixedClock")
+                .and_then(|value| value.parse().ok());
+            config
+        }),
         Err(message) => {
             web_sys::console::error_1(&wasm_bindgen::JsValue::from_str(&message));
             None
@@ -518,6 +529,8 @@ mod tests {
             parse_configuration(Some("1"), Some("mirabile-workbench-e2e-42")),
             Ok(Some(AutomationConfiguration {
                 database_name: "mirabile-workbench-e2e-42".into(),
+                legacy_startup: false,
+                fixed_clock: None,
             }))
         );
     }

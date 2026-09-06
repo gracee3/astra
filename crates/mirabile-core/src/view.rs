@@ -199,6 +199,8 @@ pub struct ViewOverrides {
     #[serde(default)]
     pub hidden_rings: Vec<ChartSlotId>,
     #[serde(default)]
+    pub excluded_aspected_points_by_slot: BTreeMap<ChartSlotId, Vec<PointId>>,
+    #[serde(default)]
     pub aspect_layers: AspectLayerVisibility,
 }
 

@@ -85,12 +85,12 @@ where
         match policy {
             StartupPolicy::CurrentTransits | StartupPolicy::RestorePreviousSession => Ok((
                 None,
-                current_transits_session((self.clock)(), self.startup_calculation_profile),
+                current_transits_session(self.now(), self.startup_calculation_profile),
             )),
             StartupPolicy::DevelopmentPair => Ok((
                 None,
                 crate::development_fixture::session(
-                    (self.clock)(),
+                    self.now(),
                     catalog
                         .chart_definition(crate::development_fixture::emmy_definition_id())
                         .is_some(),

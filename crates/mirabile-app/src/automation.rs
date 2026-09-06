@@ -100,6 +100,7 @@ pub struct CoordinatorReadModel {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct AutomationSnapshotV1 {
+    pub product: crate::ProductReadModel,
     pub schema_version: u32,
     pub application: AutomationApplicationSnapshot,
     pub workspace: AutomationWorkspaceSnapshot,
@@ -207,6 +208,7 @@ impl AutomationSnapshotV1 {
                     .collect(),
             });
         Self {
+            product: model.product.clone(),
             schema_version: AUTOMATION_SNAPSHOT_VERSION,
             application,
             workspace,

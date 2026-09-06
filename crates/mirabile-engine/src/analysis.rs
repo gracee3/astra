@@ -158,11 +158,27 @@ impl AspectAnalyzer {
         aspects: &AspectSet,
         profile: &AnalysisProfile,
     ) -> Result<RelationshipAnalysis, AnalysisError> {
-        let mut lhs_points: Vec<_> = points
+        Self::analyze_relationship_with_membership(
+            lhs_slot, lhs, rhs_slot, rhs, points, points, aspects, profile,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn analyze_relationship_with_membership(
+        lhs_slot: &mirabile_core::ChartSlotId,
+        lhs: &ChartSnapshot,
+        rhs_slot: &mirabile_core::ChartSlotId,
+        rhs: &ChartSnapshot,
+        lhs_membership: &PointSet,
+        rhs_membership: &PointSet,
+        aspects: &AspectSet,
+        profile: &AnalysisProfile,
+    ) -> Result<RelationshipAnalysis, AnalysisError> {
+        let mut lhs_points: Vec<_> = lhs_membership
             .direct_points()
             .filter_map(|id| lhs.calculation.point_entry(id))
             .collect();
-        let mut rhs_points: Vec<_> = points
+        let mut rhs_points: Vec<_> = rhs_membership
             .direct_points()
             .filter_map(|id| rhs.calculation.point_entry(id))
             .collect();

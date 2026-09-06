@@ -13,6 +13,7 @@ mod demo;
 mod development_fixture;
 mod intent;
 mod macro_model;
+mod product;
 mod read_model;
 mod real_application;
 mod resource_draft;
@@ -33,6 +34,7 @@ pub use demo::*;
 pub use intent::*;
 pub use macro_model::*;
 pub use mirabile_store::LocalPreferences;
+pub use product::*;
 pub use read_model::*;
 pub use real_application::*;
 pub use resource_draft::*;
@@ -52,9 +54,10 @@ pub use mirabile_core::{
     FortuneFormula, GridObject, HouseSystem, InstanceId, Latitude, LifeEvent, LocationAssertion,
     Longitude, LunarNodeType, Note, NumericComparison, ObjectFrame, Offset, OrbPolicy, PointId,
     PointRole, PointSelector, PointTableObject, Predicate, QueryExpr, ResourceId, ResourceKind,
-    Revision, RingGeometry, RingSpec, SchemaVersion, SourceType, TemporalAssertion, TextComparison,
-    TextObject, Theme, TimeChoice, TimeZoneAssertion, Timestamp, ViewInstanceId, ViewObject,
-    ViewOverrides, WheelObject, WheelTemplate, ZodiacSpec,
+    Revision, RingGeometry, RingSpec, SchemaVersion, SourceType, StepDirection, TemporalAssertion,
+    TextComparison, TextObject, Theme, TimeChoice, TimeInterval, TimeZoneAssertion, Timestamp,
+    ViewInstanceId, ViewObject, ViewOverrides, WheelObject, WheelTemplate, WorkingChart,
+    ZodiacSpec,
 };
 pub use mirabile_engine::ZodiacMode;
 
