@@ -104,6 +104,12 @@ if [[ "${server_ready}" != true ]]; then
   exit 1
 fi
 
+# Opt in on hosts with adequate /dev/shm when /tmp is constrained (including Snap).
+chromium_memory_args=(--disable-dev-shm-usage)
+if [[ "${MIRABILE_CHROMIUM_USE_DEV_SHM:-0}" == 1 ]]; then
+  chromium_memory_args=()
+fi
+
 chromium_bin="$(command -v chromium || command -v chromium-browser || true)"
 if [[ -z "${chromium_bin}" ]]; then
   echo "Chromium is required for workbench E2E" >&2
@@ -116,7 +122,7 @@ url="http://127.0.0.1:${server_port}/?mirabileAutomation=1&database=${database_n
   --headless=new \
   --no-sandbox \
   --disable-gpu \
-  --disable-dev-shm-usage \
+  "${chromium_memory_args[@]}" \
   --window-size="${viewport_width},${viewport_height}" \
   --user-data-dir="${profile_dir}" \
   --remote-debugging-address=127.0.0.1 \

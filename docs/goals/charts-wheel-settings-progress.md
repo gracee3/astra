@@ -40,3 +40,27 @@ The legacy browser shell and default startup remain in use until the product pag
   preference recovery, recent selection ordering, and seed deletion/idempotence.
 - Full browser verification from the previous milestone remains an unresolved historical gate;
   it must be rerun for the completed product on the final commit.
+
+### Browser gate follow-up
+
+The first foundation `verify.sh` run passed native checks, WASM builds, the IndexedDB/Worker
+browser contract, smoke (both modes), new-chart (both modes), saved-chart-control, and
+workspace-lifecycle-control. Chromium then aborted in its font-data service with ENOSPC:
+`/tmp` was 99% full while `/dev/shm` had more than 7 GB free. No unrelated temporary files
+were removed. Redirecting `TMPDIR` did not resolve the Snap browser failure.
+
+The browser scripts now accept `MIRABILE_CHROMIUM_USE_DEV_SHM=1` to retain Chromium's normal
+shared-memory behavior instead of redirecting it to `/tmp`. This changes browser memory
+placement, not application assertions. The composition scenario then exposed an obsolete
+post-reload discard-dialog expectation. It now asserts remembered workspace identity,
+revision, clean state, and no pending switch; its initial dirty-switch coverage is retained.
+The updated composition journey passed.
+
+Reproduce the full gate on this host with:
+
+```sh
+MIRABILE_CHROMIUM_USE_DEV_SHM=1 ./scripts/verify.sh
+```
+
+Generated logs are under `target/charts-wheel-settings-verification/`. The PR verification
+record carries the final exact-commit outcome; no full-gate success is asserted here.

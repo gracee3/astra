@@ -62,6 +62,12 @@ if [[ "${server_ready}" != true ]]; then
   exit 1
 fi
 
+# Opt in on hosts with adequate /dev/shm when /tmp is constrained (including Snap).
+chromium_memory_args=(--disable-dev-shm-usage)
+if [[ "${MIRABILE_CHROMIUM_USE_DEV_SHM:-0}" == 1 ]]; then
+  chromium_memory_args=()
+fi
+
 chromium_bin="$(command -v chromium || command -v chromium-browser || true)"
 if [[ -z "${chromium_bin}" ]]; then
   echo "Chromium is required for the browser contract" >&2
@@ -74,7 +80,7 @@ debug_port="$(python3 -c 'import socket; value = socket.socket(); value.bind(("1
   --headless=new \
   --no-sandbox \
   --disable-gpu \
-  --disable-dev-shm-usage \
+  "${chromium_memory_args[@]}" \
   --user-data-dir="${profile_dir}" \
   --remote-debugging-port="${debug_port}" \
   --remote-allow-origins='*' \

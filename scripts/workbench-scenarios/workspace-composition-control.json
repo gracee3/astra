@@ -34,7 +34,7 @@
     {"command": "reload"},
     {"command": "wait", "timeout": 15},
     {"command": "click", "address": "workspace.open[resource=14000000-0000-4000-8000-000000000001]"},
-    {"command": "click", "address": "workspace.switch-discard"},
+    {"command": "snapshot", "expect": {"value.workspace.resource_id": "14000000-0000-4000-8000-000000000001", "value.workspace.revision": 2, "value.workspace.dirty": false, "value.workspace.switch_reasons": []}},
     {"command": "wait", "timeout": 15},
     {"command": "get", "address": "${rotation}", "expect": {"value": "42.5", "invalid": false}},
     {"command": "get", "address": "${hidden_sun}", "expect": {"value": true}},
