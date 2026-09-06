@@ -470,6 +470,33 @@ fn separate_biwheel_labels(layout: &mut WheelLayout) {
         };
         (left - 4.0, left + point.label_width + 12.0)
     };
+    let mut landmarks = layout
+        .angles
+        .iter()
+        .map(|angle| {
+            let half_width = estimated_text_width(&angle.abbreviation) / 2.0 + 4.0;
+            (
+                angle.label_x - half_width,
+                angle.label_x + half_width,
+                angle.label_y,
+            )
+        })
+        .chain(
+            layout
+                .zodiac
+                .iter()
+                .filter(|sign| sign.show_label)
+                .map(|sign| (sign.label_x - 11.0, sign.label_x + 11.0, sign.label_y)),
+        )
+        .chain(
+            layout
+                .houses
+                .iter()
+                .filter(|house| house.show_number)
+                .map(|house| (house.number_x - 9.0, house.number_x + 9.0, house.number_y)),
+        )
+        .collect::<Vec<_>>();
+    landmarks.sort_by(|a, b| a.2.total_cmp(&b.2));
     for (position, index) in order.iter().enumerate() {
         let (left, right) = span(&layout.points[*index]);
         let mut y = layout.points[*index].label_y;
@@ -477,6 +504,11 @@ fn separate_biwheel_labels(layout: &mut WheelLayout) {
             let (other_left, other_right) = span(&layout.points[*previous]);
             if left < other_right && right > other_left {
                 y = y.max(layout.points[*previous].label_y + 16.0);
+            }
+        }
+        for (other_left, other_right, other_y) in &landmarks {
+            if left < *other_right && right > *other_left && (y - other_y).abs() < 16.0 {
+                y = other_y + 16.0;
             }
         }
         let point = &mut layout.points[*index];

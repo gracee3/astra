@@ -219,6 +219,8 @@ def layout_snapshot(client: CDPClient) -> dict[str, Any]:
           }
         }
       }
+      const landmarkBoxes = [...document.querySelectorAll('.chart-angle-label, .zodiac-glyph, .house-number')].map(rect);
+      const landmarkOverlaps = labelBoxes.flatMap(label => landmarkBoxes.filter(other => label.rect && other && label.rect.left < other.right - 1 && label.rect.right > other.left + 1 && label.rect.top < other.bottom - 1 && label.rect.bottom > other.top + 1).map(() => label.id));
       const inside = (inner, outer) => Boolean(inner && outer &&
         inner.left >= outer.left - 1 && inner.right <= outer.right + 1 &&
         inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1);
@@ -234,6 +236,7 @@ def layout_snapshot(client: CDPClient) -> dict[str, Any]:
         wheelWithinFrame: inside(wheelRect, frameRect),
         pointLabelsInsideFrame: labelBoxes.every(item => inside(item.rect, frameRect)),
         pointLabelOverlapCount: overlapCount,
+        pointLandmarkOverlapCount: landmarkOverlaps.length,
         pointLabelOverlaps: overlaps.slice(0, 16),
         wheelCentered: Boolean(wheelRect && frameRect &&
           Math.abs((wheelRect.left + wheelRect.right) / 2 - (frameRect.left + frameRect.right) / 2) <= 2),

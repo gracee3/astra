@@ -22,7 +22,7 @@ Implementation worktree: `/home/emmy/worktrees/mirabile-live-workflow-evals`, br
 - Settings separate per-slot drawing from aspect membership and expose aspect enablement/orbs/layers,
   ring and wheel markings, rotation, themes, and targeted calculation basics with capability reasons.
   Display patches normalize legacy global and temporary visibility into effective per-slot values.
-  Combined biwheel labels are separated without moving astronomical anchors.
+  Combined biwheel labels avoid each other and angle/zodiac/house labels without moving astronomical anchors.
 - Workspace snapshots embed assigned working chart facts and calculation settings. Unfinished editor
   buffers remain separate and block workspace Save. Reload does not advance captured times. Preferences
   use the typed repository and additive IndexedDB upgrade; no database reset is used.

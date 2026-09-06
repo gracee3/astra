@@ -47,7 +47,8 @@
         "visiblePage": "wheel",
         "focusedControl": "product.time.forward",
         "horizontalOverflow": false,
-        "pointLabelOverlapCount": 0
+        "pointLabelOverlapCount": 0,
+        "pointLandmarkOverlapCount": 0
       }
     },
     {
@@ -1271,7 +1272,8 @@
         "pointLabelsInsideFrame": true,
         "titlePresent": true,
         "descriptionPresent": true,
-        "pointLabelOverlapCount": 0
+        "pointLabelOverlapCount": 0,
+        "pointLandmarkOverlapCount": 0
       }
     },
     {
