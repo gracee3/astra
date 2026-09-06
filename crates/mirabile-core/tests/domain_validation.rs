@@ -198,6 +198,7 @@ fn views_queries_and_workspaces_validate_references_and_structure() {
 
     let instance_id = InstanceId::new();
     let workspace = WorkspaceDocument {
+        working_charts: std::collections::BTreeMap::new(),
         chart_instances: vec![
             WorkspaceDocumentChart {
                 instance_id,

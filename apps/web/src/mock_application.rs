@@ -381,6 +381,7 @@ impl MockState {
             .expect("fixture active view exists");
 
         AppReadModel {
+            local_preferences: mirabile_app::LocalPreferences::default(),
             version: self.version,
             status: self.status.clone(),
             activity: self.activity_read_model(),
@@ -670,7 +671,13 @@ impl MockState {
     fn apply(&mut self, intent: AppIntent) -> AppResult<()> {
         self.notice = None;
         match intent {
-            AppIntent::CreateWheelView { .. }
+            AppIntent::SetChartFavorite { .. }
+            | AppIntent::SetCompositionMode { .. }
+            | AppIntent::StepChartTime { .. }
+            | AppIntent::ChartNow { .. }
+            | AppIntent::ResetWorkingChart { .. }
+            | AppIntent::SwapChartSlots { .. }
+            | AppIntent::CreateWheelView { .. }
             | AppIntent::ApplyViewDisplay { .. }
             | AppIntent::ApplyViewDisplayPatch { .. } => Err(AppError::new(
                 AppErrorKind::Unavailable,

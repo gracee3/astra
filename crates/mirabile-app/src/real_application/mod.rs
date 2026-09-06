@@ -64,6 +64,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 mod validation;
+mod working_charts;
 mod workspace;
 
 use catalog::{BoundPayload, Catalog, resolve_typed_binding};
@@ -221,6 +222,16 @@ impl IndexedDbRepositorySource {
 #[cfg(target_arch = "wasm32")]
 #[async_trait(?Send)]
 impl ResourceRepository for IndexedDbRepositorySource {
+    async fn load_preferences(&self) -> Result<mirabile_store::LocalPreferences, RepositoryError> {
+        self.acquire().await?.load_preferences().await
+    }
+    async fn save_preferences(
+        &self,
+        preferences: &mirabile_store::LocalPreferences,
+    ) -> Result<(), RepositoryError> {
+        self.acquire().await?.save_preferences(preferences).await
+    }
+
     async fn create(&self, resource: CanonicalResource) -> Result<(), RepositoryError> {
         self.acquire().await?.create(resource).await
     }
@@ -353,6 +364,7 @@ where
         match self.hydrate().await {
             Ok(hydrated) => {
                 let mut state = self.state.borrow_mut();
+                state.preferences = hydrated.preferences;
                 state.catalog = hydrated.catalog;
                 state.session = Some(hydrated.session);
                 state.workspace = hydrated.workspace;
@@ -404,7 +416,29 @@ where
             ));
         }
 
+        let recent_chart = match &intent {
+            AppIntent::OpenChart { definition_id } => Some(*definition_id),
+            _ => None,
+        };
         match intent {
+            AppIntent::SetChartFavorite {
+                definition_id,
+                favorite,
+            } => self.set_chart_favorite(definition_id, favorite).await?,
+            AppIntent::SetCompositionMode { view_id, biwheel } => {
+                self.set_composition_mode(view_id, biwheel)?;
+            }
+            AppIntent::StepChartTime {
+                view_id,
+                slot,
+                interval,
+                direction,
+            } => self.step_chart_time(view_id, slot, interval, direction)?,
+            AppIntent::ChartNow { view_id, slot } => self.chart_now(view_id, slot)?,
+            AppIntent::ResetWorkingChart { view_id, slot } => {
+                self.reset_working_chart(view_id, slot)?;
+            }
+            AppIntent::SwapChartSlots { view_id } => self.swap_chart_slots(view_id)?,
             AppIntent::CreateWheelView {
                 title,
                 radix,
@@ -508,6 +542,7 @@ where
             AppIntent::CancelDraft => self.cancel_draft()?,
             AppIntent::RefreshActiveView => self.refresh_active_view()?,
         }
+        self.remember_preferences(recent_chart).await?;
         self.read_model()
     }
 
@@ -556,6 +591,7 @@ where
 }
 
 struct RealState {
+    preferences: mirabile_store::LocalPreferences,
     version: ProjectionVersion,
     status: ApplicationStatus,
     catalog: Catalog,
@@ -580,6 +616,7 @@ struct RealState {
 }
 
 struct HydratedState {
+    preferences: mirabile_store::LocalPreferences,
     catalog: Catalog,
     workspace: Option<ResourceEnvelope<WorkspaceDocument>>,
     session: WorkspaceSession,
@@ -593,6 +630,7 @@ struct RepositorySelection {
 
 #[derive(Clone)]
 struct ViewRuntime {
+    last_slot_keys: BTreeMap<mirabile_core::ChartSlotId, CalcKey>,
     scene: Option<Scene>,
     semantic_calculation: Option<mirabile_engine::CalculationValue>,
     semantic_analysis: Option<mirabile_engine::ChartAnalysis>,
@@ -605,6 +643,7 @@ struct ViewRuntime {
 impl Default for ViewRuntime {
     fn default() -> Self {
         Self {
+            last_slot_keys: BTreeMap::new(),
             scene: None,
             semantic_calculation: None,
             semantic_analysis: None,

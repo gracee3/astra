@@ -407,6 +407,12 @@ where
             let session = state.session.as_ref().ok_or_else(|| {
                 AppError::new(AppErrorKind::Unavailable, "No workspace session is active")
             })?;
+            if state.chart_editor.is_some() {
+                return Err(AppError::new(
+                    AppErrorKind::Unavailable,
+                    "Save or Cancel the chart editor before saving the workspace",
+                ));
+            }
             validate_durable_document_references(&session.document, &state.catalog).map_err(
                 |error| {
                     AppError::new(
@@ -505,31 +511,34 @@ where
             return state.advance();
         }
 
-        let mut state = self.state.borrow_mut();
-        state.next_timestamp = state.next_timestamp.saturating_add(1);
-        state
-            .catalog
-            .insert_current(CanonicalResource::WorkspaceDocument(next.clone()));
-        state.workspace = Some(next.clone());
-        state
-            .session
-            .as_mut()
-            .expect("ready application has a session")
-            .mark_saved(next.id, next.revision);
-        let switch_target = state.pending_workspace_switch.take();
-        if let Some(target) = switch_target {
-            self.activate_workspace_target(&mut state, target)?;
-            state.notice = Some(success(
-                "Workspace saved successfully and the requested workspace switch completed",
-            ));
-        } else {
-            state.notice = Some(success(if expected_revision.is_some() {
-                "Workspace saved as a new canonical revision"
+        {
+            let mut state = self.state.borrow_mut();
+            state.next_timestamp = state.next_timestamp.saturating_add(1);
+            state
+                .catalog
+                .insert_current(CanonicalResource::WorkspaceDocument(next.clone()));
+            state.workspace = Some(next.clone());
+            state
+                .session
+                .as_mut()
+                .expect("ready application has a session")
+                .mark_saved(next.id, next.revision);
+            let switch_target = state.pending_workspace_switch.take();
+            if let Some(target) = switch_target {
+                self.activate_workspace_target(&mut state, target)?;
+                state.notice = Some(success(
+                    "Workspace saved successfully and the requested workspace switch completed",
+                ));
             } else {
-                "Workspace saved as canonical revision one"
-            }));
+                state.notice = Some(success(if expected_revision.is_some() {
+                    "Workspace saved as a new canonical revision"
+                } else {
+                    "Workspace saved as canonical revision one"
+                }));
+            }
+            state.advance()?;
         }
-        state.advance()
+        self.remember_preferences(None).await
     }
 
     pub(super) fn set_temporary_point_hidden(
@@ -893,7 +902,13 @@ impl RealState {
                     "Workspace Aspect Set binding changed; the workspace is dirty and analysis is refreshing",
                 ))
             }
-            AppIntent::CreateWheelView { .. }
+            AppIntent::SetChartFavorite { .. }
+            | AppIntent::SetCompositionMode { .. }
+            | AppIntent::StepChartTime { .. }
+            | AppIntent::ChartNow { .. }
+            | AppIntent::ResetWorkingChart { .. }
+            | AppIntent::SwapChartSlots { .. }
+            | AppIntent::CreateWheelView { .. }
             | AppIntent::ApplyViewDisplay { .. }
             | AppIntent::ApplyViewDisplayPatch { .. }
             | AppIntent::BeginNewChart

@@ -183,6 +183,9 @@ impl AutomationSnapshotV1 {
                     .iter()
                     .map(|slot| {
                         let (source, definition_id, promotion) = match slot.source {
+                            crate::SlotAssignmentSource::Working {
+                                source_definition, ..
+                            } => ("working", source_definition, None),
                             crate::SlotAssignmentSource::Unassigned => ("unassigned", None, None),
                             crate::SlotAssignmentSource::Saved { definition_id, .. } => {
                                 ("saved", Some(definition_id), None)

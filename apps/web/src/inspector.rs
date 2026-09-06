@@ -232,6 +232,7 @@ pub(super) fn Inspector(
                             let origin = address.clone();
                             let current = assignment.chart.map_or_else(String::new, |id| id.to_string());
                             let assignment_status = match assignment.source {
+                                SlotAssignmentSource::Working { .. } => "Captured working chart · saved with workspace".to_owned(),
                                 SlotAssignmentSource::Unassigned => "Unassigned".to_owned(),
                                 SlotAssignmentSource::Saved { definition_id, .. } => {
                                     format!("Saved definition {definition_id}")

@@ -19,6 +19,7 @@ pub enum StartupPolicy {
     #[default]
     RestorePreviousSession,
     CurrentTransits,
+    DevelopmentPair,
     BlankWorkspace,
     OpenWorkspace(ResourceId),
 }
@@ -63,6 +64,7 @@ pub(crate) fn current_unix_millis() -> i64 {
 
 pub(crate) fn blank_workspace_session() -> WorkspaceSession {
     WorkspaceSession::unsaved(WorkspaceDocument {
+        working_charts: std::collections::BTreeMap::new(),
         chart_instances: Vec::new(),
         views: Vec::new(),
         profile: session_profile(ChartSlotId::new("primary").expect("built-in slot ID is valid")),
@@ -130,6 +132,7 @@ pub(crate) fn current_transits_session(
         },
     };
     let document = WorkspaceDocument {
+        working_charts: std::collections::BTreeMap::new(),
         chart_instances: Vec::new(),
         views: vec![ViewInstance {
             id: view_id,

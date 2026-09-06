@@ -7,6 +7,7 @@ use super::{
 impl Default for RealState {
     fn default() -> Self {
         Self {
+            preferences: mirabile_store::LocalPreferences::default(),
             version: ProjectionVersion::INITIAL,
             status: ApplicationStatus::Initializing,
             catalog: Catalog::default(),

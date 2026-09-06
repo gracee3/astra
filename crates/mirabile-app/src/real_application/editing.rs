@@ -547,6 +547,24 @@ where
                 .iter()
                 .find(|chart| chart.instance_id == instance_id)
                 .map(|chart| chart.draft.clone())
+                .or_else(|| {
+                    state
+                        .session()
+                        .ok()?
+                        .document
+                        .working_charts
+                        .get(&instance_id)
+                        .map(|chart| crate::ChartDraft {
+                            title: chart.title.clone(),
+                            definition_description: None,
+                            definition_tags: Vec::new(),
+                            record_title: chart.title.clone(),
+                            record_description: None,
+                            record_tags: Vec::new(),
+                            record: chart.record.clone(),
+                            calculation: chart.calculation.clone(),
+                        })
+                })
                 .ok_or_else(|| {
                     AppError::new(
                         AppErrorKind::NotFound,
@@ -642,6 +660,7 @@ where
             .session
             .as_mut()
             .expect("a ready application has a workspace session");
+        session.document.working_charts.remove(&instance_id);
         session
             .draft_charts
             .retain(|chart| chart.instance_id != instance_id);

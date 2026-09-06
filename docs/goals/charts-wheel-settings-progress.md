@@ -1,0 +1,42 @@
+# Charts, Wheel, and Settings implementation
+
+Target: `/home/emmy/worktrees/mirabile-live-workflow-evals`, branch
+`goal/mirabile-live-workflow-evals`, existing draft PR #4. Preserve main; do not merge.
+
+## Foundation checkpoint
+
+Implemented:
+
+- Additive serde-defaulted workspace working charts, separate from editor buffers.
+- Calculation and read-model support for captured working charts in single and biwheel views.
+- Typed time-step, captured Now, reset-to-source, atomic swap, and composition-mode actions.
+- Eleven intervals; exact second/day durations, independent civil month/year clamps, fixed offsets.
+- Saved sources remain unchanged when stepping; working snapshots round-trip with the workspace.
+- Working chart save uses the existing atomic chart-resource creation path.
+- Single mode retains outer selection; changing calculation paths invalidates prior pending publication.
+- Explicit `DevelopmentPair` startup policy and a removable personal fixture, initialized through
+  normal atomic repository creation. Existing identities and tombstones are preserved.
+- Typed repository preferences store favorites, the ten most recent distinct chart selections,
+  and the last saved/opened workspace. Startup restores a remembered workspace when present.
+  IndexedDB upgrades add a preferences store without resetting existing stores.
+- Inner ownership follows the wheel's primary role rather than a hardcoded slot-name sort.
+
+Not yet delivered:
+
+- Product page shell, slot-bound chart editor, picker, default browser policy.
+- Wheel controls, Settings consolidation, per-slot aspect membership and calculation editing.
+- Native product browser journeys, fixed-clock browser injection, responsive screenshots.
+- Final exact-commit full verification and PR completion evidence.
+
+This is an implementation checkpoint, not completion of phase 1 or the product milestone.
+The legacy browser shell and default startup remain in use until the product pages are connected.
+
+## Verification
+
+- `scripts/check.sh` passed for the foundation, including strict Clippy and existing contracts.
+- `cargo check -p mirabile-web --target wasm32-unknown-unknown` passed.
+- Native regressions cover repeated stepping, exact persistence, source preservation, reset,
+  unchanged inner calculation keys, development-pair XALEN calculation, single-mode retention,
+  preference recovery, recent selection ordering, and seed deletion/idempotence.
+- Full browser verification from the previous milestone remains an unresolved historical gate;
+  it must be rerun for the completed product on the final commit.

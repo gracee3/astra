@@ -101,6 +101,17 @@ impl RealState {
             .iter()
             .map(|chart| self.catalog.open_chart_summary(chart))
             .collect::<AppResult<Vec<_>>>()?;
+        open_charts.extend(
+            workspace
+                .working_charts
+                .iter()
+                .map(|(id, chart)| OpenChartSummary {
+                    instance_id: *id,
+                    title: chart.title.clone(),
+                    subtitle: chart_record_subtitle(&chart.record),
+                    persistence: ChartPersistence::Ephemeral,
+                }),
+        );
         open_charts.extend(session.draft_charts.iter().map(|chart| OpenChartSummary {
             instance_id: chart.instance_id,
             title: chart.draft.title.clone(),
@@ -196,6 +207,7 @@ impl RealState {
             .repository_read_model(self.repository_selection.as_ref());
         repository.deletion = self.repository_deletion_read_model();
         Ok(AppReadModel {
+            local_preferences: self.preferences.clone(),
             version: self.version,
             status: self.status.clone(),
             activity: self.activity_read_model(),
@@ -283,38 +295,48 @@ impl RealState {
             resolve_typed_binding(&view.document, &self.catalog, ConfigurationLayer::View)
                 .map_err(|error| AppError::new(AppErrorKind::NotFound, error.to_string()))?;
         let runtime = self.views.get(&view_id).cloned().unwrap_or_default();
-        let slot_options = |required: bool| {
-            let mut options = vec![ChartSlotOption {
-                chart: None,
-                label: "Unassigned".into(),
-                persistence: None,
-                enabled: !required,
-                disabled_reason: required.then(|| "This slot requires a chart".into()),
-            }];
-            options.extend(workspace.chart_instances.iter().map(|chart| {
-                let title = self.catalog.chart_definition(chart.definition).map_or_else(
-                    || "Missing saved chart".into(),
-                    |definition| definition.title.clone(),
-                );
-                ChartSlotOption {
+        let slot_options =
+            |required: bool| {
+                let mut options = vec![ChartSlotOption {
+                    chart: None,
+                    label: "Unassigned".into(),
+                    persistence: None,
+                    enabled: !required,
+                    disabled_reason: required.then(|| "This slot requires a chart".into()),
+                }];
+                options.extend(workspace.chart_instances.iter().map(|chart| {
+                    let title = self.catalog.chart_definition(chart.definition).map_or_else(
+                        || "Missing saved chart".into(),
+                        |definition| definition.title.clone(),
+                    );
+                    ChartSlotOption {
+                        chart: Some(chart.instance_id),
+                        label: title,
+                        persistence: Some(ChartPersistence::Saved {
+                            definition_id: chart.definition,
+                        }),
+                        enabled: true,
+                        disabled_reason: None,
+                    }
+                }));
+                options.extend(workspace.working_charts.iter().map(|(id, chart)| {
+                    ChartSlotOption {
+                        chart: Some(*id),
+                        label: chart.title.clone(),
+                        persistence: Some(ChartPersistence::Ephemeral),
+                        enabled: true,
+                        disabled_reason: None,
+                    }
+                }));
+                options.extend(session.draft_charts.iter().map(|chart| ChartSlotOption {
                     chart: Some(chart.instance_id),
-                    label: title,
-                    persistence: Some(ChartPersistence::Saved {
-                        definition_id: chart.definition,
-                    }),
+                    label: chart.draft.title.clone(),
+                    persistence: Some(ChartPersistence::Ephemeral),
                     enabled: true,
                     disabled_reason: None,
-                }
-            }));
-            options.extend(session.draft_charts.iter().map(|chart| ChartSlotOption {
-                chart: Some(chart.instance_id),
-                label: chart.draft.title.clone(),
-                persistence: Some(ChartPersistence::Ephemeral),
-                enabled: true,
-                disabled_reason: None,
-            }));
-            options
-        };
+                }));
+                options
+            };
         Ok(ViewReadModel {
             view_id,
             title: view_title(view, &self.catalog)?,
@@ -355,6 +377,13 @@ impl RealState {
                         SlotAssignmentSource::Draft {
                             instance_id,
                             promotion: crate::DraftAssignmentPromotion::RequiresChartSave,
+                        }
+                    } else if let Some((instance_id, working)) = durable_chart
+                        .and_then(|id| workspace.working_charts.get(&id).map(|chart| (id, chart)))
+                    {
+                        SlotAssignmentSource::Working {
+                            instance_id,
+                            source_definition: working.source_definition,
                         }
                     } else if let Some(instance_id) = durable_chart {
                         let definition_id = workspace

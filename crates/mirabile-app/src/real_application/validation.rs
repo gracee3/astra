@@ -46,6 +46,7 @@ fn validate_session_chart_identities(
         .chart_instances
         .iter()
         .map(|chart| chart.instance_id)
+        .chain(session.document.working_charts.keys().copied())
         .collect::<BTreeSet<_>>();
     let mut draft_instances = BTreeSet::new();
     for (index, draft) in session.draft_charts.iter().enumerate() {
@@ -218,6 +219,7 @@ fn validate_document_references(
         .chart_instances
         .iter()
         .map(|chart| chart.instance_id)
+        .chain(document.working_charts.keys().copied())
         .collect::<BTreeSet<_>>();
 
     for (index, chart) in document.chart_instances.iter().enumerate() {
@@ -280,7 +282,7 @@ fn validate_document_references(
                 ));
             }
         }
-        if require_complete_slots && !document.chart_instances.is_empty() {
+        if require_complete_slots && !saved_instances.is_empty() {
             for required in resolved_view
                 .value
                 .chart_slots

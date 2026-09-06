@@ -79,7 +79,33 @@ pub enum WorkspaceCompositionMutation {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum AppIntent {
+    SetChartFavorite {
+        definition_id: ResourceId,
+        favorite: bool,
+    },
+    SetCompositionMode {
+        view_id: ViewInstanceId,
+        biwheel: bool,
+    },
+    StepChartTime {
+        view_id: ViewInstanceId,
+        slot: ChartSlotId,
+        interval: mirabile_core::TimeInterval,
+        direction: mirabile_core::StepDirection,
+    },
+    ChartNow {
+        view_id: ViewInstanceId,
+        slot: ChartSlotId,
+    },
+    ResetWorkingChart {
+        view_id: ViewInstanceId,
+        slot: ChartSlotId,
+    },
+    SwapChartSlots {
+        view_id: ViewInstanceId,
+    },
     CreateWheelView {
         title: String,
         radix: InstanceId,
@@ -240,6 +266,22 @@ impl AppIntent {
     #[allow(clippy::too_many_lines)]
     pub fn semantic_summary(&self) -> String {
         match self {
+            Self::SetChartFavorite {
+                definition_id,
+                favorite,
+            } => format!("chart.favorite[{definition_id}]={favorite}"),
+            Self::SetCompositionMode { view_id, biwheel } => {
+                format!("view.composition[{view_id}].biwheel={biwheel}")
+            }
+            Self::StepChartTime {
+                view_id,
+                slot,
+                interval,
+                direction,
+            } => format!("chart.step[{view_id},{slot}]={interval:?},{direction:?}"),
+            Self::ChartNow { view_id, slot } => format!("chart.now[{view_id},{slot}]"),
+            Self::ResetWorkingChart { view_id, slot } => format!("chart.reset[{view_id},{slot}]"),
+            Self::SwapChartSlots { view_id } => format!("chart.swap[{view_id}]"),
             Self::CreateWheelView { comparison, .. } => {
                 if comparison.is_some() {
                     "view.create-biwheel".into()

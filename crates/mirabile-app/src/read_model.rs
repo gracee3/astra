@@ -13,6 +13,7 @@ use crate::{
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AppReadModel {
+    pub local_preferences: mirabile_store::LocalPreferences,
     pub version: ProjectionVersion,
     pub status: ApplicationStatus,
     pub activity: ApplicationActivityReadModel,
@@ -35,6 +36,7 @@ pub struct AppReadModel {
 impl AppReadModel {
     pub fn initializing() -> Self {
         Self {
+            local_preferences: mirabile_store::LocalPreferences::default(),
             version: ProjectionVersion::INITIAL,
             status: ApplicationStatus::Initializing,
             activity: ApplicationActivityReadModel::initializing(),
@@ -663,6 +665,10 @@ pub struct ChartSlotAssignment {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SlotAssignmentSource {
+    Working {
+        instance_id: InstanceId,
+        source_definition: Option<ResourceId>,
+    },
     Unassigned,
     Saved {
         instance_id: InstanceId,

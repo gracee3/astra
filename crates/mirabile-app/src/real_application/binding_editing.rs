@@ -39,15 +39,14 @@ where
             AppError::new(AppErrorKind::Unavailable, "No workspace session is active")
         })?;
         for chart in std::iter::once(radix).chain(comparison) {
-            if !session
-                .document
-                .chart_instances
-                .iter()
-                .any(|candidate| candidate.instance_id == chart)
+            if !session.contains_saved_chart(chart)
+                && !session.document.working_charts.contains_key(&chart)
             {
                 return Err(AppError::new(
                     AppErrorKind::InvalidIntent,
-                    format!("Chart {chart} must be saved and open before creating a view"),
+                    format!(
+                        "Chart {chart} must be saved or a captured working chart before creating a view"
+                    ),
                 ));
             }
         }

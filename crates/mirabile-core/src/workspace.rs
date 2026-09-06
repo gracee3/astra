@@ -7,13 +7,24 @@ use crate::{
 
 /// Durable, portable workspace composition.
 ///
-/// Active/selected charts, the active view, drafts, and temporary overrides belong to an
-/// application-owned workspace session instead of this canonical resource.
+/// Saved references and captured working charts are durable. Active selections, unfinished
+/// editor buffers, and temporary overrides belong to the application session.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct WorkspaceDocument {
     pub chart_instances: Vec<WorkspaceDocumentChart>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub working_charts: std::collections::BTreeMap<InstanceId, WorkingChart>,
     pub views: Vec<ViewInstance>,
     pub profile: WorkspaceProfile,
+}
+
+/// A captured working chart, independent of unfinished editor buffers.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct WorkingChart {
+    pub title: String,
+    pub record: crate::ChartRecord,
+    pub calculation: crate::CalculationSpec,
+    pub source_definition: Option<ResourceId>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -55,6 +66,12 @@ impl DomainValidate for WorkspaceDocument {
             .iter()
             .map(WorkspaceDocumentChart::instance_id)
             .collect::<Vec<_>>();
+        instance_ids.extend(self.working_charts.keys().copied());
+        for chart in self.working_charts.values() {
+            crate::validation::nonempty(&chart.title, "working_charts.title")?;
+            chart.record.domain_validate()?;
+            chart.calculation.domain_validate()?;
+        }
         instance_ids.sort_unstable();
         if instance_ids.windows(2).any(|pair| pair[0] == pair[1]) {
             return Err(DomainValidationError::new(
@@ -166,6 +183,7 @@ mod tests {
             definition: ResourceId::new(),
         };
         let workspace = WorkspaceDocument {
+            working_charts: std::collections::BTreeMap::new(),
             chart_instances: vec![chart],
             views: Vec::new(),
             profile: profile(),

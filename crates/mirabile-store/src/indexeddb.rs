@@ -12,6 +12,8 @@ use crate::{
     validate_delete, validate_save, validate_save_batch,
 };
 
+const PREFERENCES_STORE: &str = "local_preferences";
+
 const CURRENT_STORE: &str = "resources";
 const REVISION_STORE: &str = "resource_revisions";
 
@@ -23,7 +25,8 @@ pub struct IndexedDbRepository {
 impl IndexedDbRepository {
     pub async fn open(database_name: &str) -> Result<Self, RepositoryError> {
         let database = Rexie::builder(database_name)
-            .version(1)
+            .version(2)
+            .add_object_store(ObjectStore::new(PREFERENCES_STORE))
             .add_object_store(ObjectStore::new(CURRENT_STORE))
             .add_object_store(ObjectStore::new(REVISION_STORE))
             .build()
@@ -82,6 +85,46 @@ impl IndexedDbRepository {
 
 #[async_trait(?Send)]
 impl ResourceRepository for IndexedDbRepository {
+    async fn load_preferences(&self) -> Result<crate::LocalPreferences, RepositoryError> {
+        let transaction = self
+            .database
+            .transaction(&[PREFERENCES_STORE], TransactionMode::ReadOnly)
+            .map_err(adapter_error)?;
+        let store = transaction
+            .store(PREFERENCES_STORE)
+            .map_err(adapter_error)?;
+        let value = store
+            .get(JsValue::from_str("preferences"))
+            .await
+            .map_err(adapter_error)?;
+        transaction.done().await.map_err(adapter_error)?;
+        value.and_then(|value| value.as_string()).map_or_else(
+            || Ok(crate::LocalPreferences::default()),
+            |json| serde_json::from_str(&json).map_err(adapter_error),
+        )
+    }
+    async fn save_preferences(
+        &self,
+        preferences: &crate::LocalPreferences,
+    ) -> Result<(), RepositoryError> {
+        let json = serde_json::to_string(preferences).map_err(adapter_error)?;
+        let transaction = self
+            .database
+            .transaction(&[PREFERENCES_STORE], TransactionMode::ReadWrite)
+            .map_err(adapter_error)?;
+        transaction
+            .store(PREFERENCES_STORE)
+            .map_err(adapter_error)?
+            .put(
+                &JsValue::from_str(&json),
+                Some(&JsValue::from_str("preferences")),
+            )
+            .await
+            .map_err(adapter_error)?;
+        transaction.done().await.map_err(adapter_error)?;
+        Ok(())
+    }
+
     async fn create(&self, resource: CanonicalResource) -> Result<(), RepositoryError> {
         validate_create(&resource)?;
         let id = resource.id();

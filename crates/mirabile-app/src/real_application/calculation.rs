@@ -434,9 +434,27 @@ where
             })
             .unwrap_or(false);
         if is_biwheel {
+            state.views.entry(view_id).or_default().expected = None;
             return self.submit_biwheel_refresh(state, view_id);
         }
-        let (prepared, plan) = self.prepare_view_calculation(state, view_id)?;
+        state.views.entry(view_id).or_default().multi = None;
+        let (prepared, mut plan) = self.prepare_view_calculation(state, view_id)?;
+        // Dormant comparison selections remain durable but do not render in single mode.
+        let required = state
+            .resolve_view_documents(state.workspace().expect("ready workspace"))?
+            .remove(&view_id)
+            .map(|document| {
+                document
+                    .chart_slots
+                    .into_iter()
+                    .filter(|slot| slot.required)
+                    .map(|slot| slot.id)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        plan.wheel
+            .rings
+            .retain(|ring| required.contains(&ring.chart_slot));
         let request_id = state.next_request_id;
         state.next_request_id = request_id.next().map_err(|error| {
             AppError::new(
@@ -556,22 +574,122 @@ where
                     "The active view has no assigned chart",
                 )
             })?;
-        let (prepared, effective) = if let Some(workspace_chart) = workspace
-            .chart_instances
-            .iter()
-            .find(|chart| chart.instance_id() == chart_instance)
-        {
-            if let Some(editor) = state
-                .chart_editor
-                .as_ref()
-                .filter(|editor| editor.instance_id() == chart_instance)
-            {
-                let draft = &editor.last_valid;
-                let effective = state.effective_configuration(&draft.calculation, &view)?;
+        let (prepared, effective) =
+            if let Some(chart) = workspace.working_charts.get(&chart_instance) {
+                let effective = state.effective_configuration(&chart.calculation, &view)?;
                 let prepared = self
                     .engine
                     .resolve(
-                        &draft.record,
+                        &chart.record,
+                        &effective.calculation.value,
+                        &effective.displayed_points.value,
+                        &effective.aspected_points.value,
+                    )
+                    .map_err(view_computation_error)?
+                    .with_context(SnapshotContext {
+                        definition: None,
+                        records: Vec::new(),
+                        location_display_name: chart
+                            .record
+                            .location
+                            .as_ref()
+                            .map(|location| location.display_name.clone()),
+                    });
+                (prepared, effective)
+            } else if let Some(workspace_chart) = workspace
+                .chart_instances
+                .iter()
+                .find(|chart| chart.instance_id() == chart_instance)
+            {
+                if let Some(editor) = state
+                    .chart_editor
+                    .as_ref()
+                    .filter(|editor| editor.instance_id() == chart_instance)
+                {
+                    let draft = &editor.last_valid;
+                    let effective = state.effective_configuration(&draft.calculation, &view)?;
+                    let prepared = self
+                        .engine
+                        .resolve(
+                            &draft.record,
+                            &effective.calculation.value,
+                            &effective.displayed_points.value,
+                            &effective.aspected_points.value,
+                        )
+                        .map_err(view_computation_error)?
+                        .with_context(SnapshotContext {
+                            definition: None,
+                            records: Vec::new(),
+                            location_display_name: draft
+                                .record
+                                .location
+                                .as_ref()
+                                .map(|location| location.display_name.clone()),
+                        });
+                    return Ok((
+                        prepared,
+                        ViewCalculationPlan {
+                            displayed_points: effective.displayed_points.value,
+                            aspected_points: effective.aspected_points.value,
+                            aspect_set: effective.aspect_set.value,
+                            analysis: effective.analysis.value,
+                            wheel: effective.wheel.value,
+                            theme: effective.theme.value,
+                            rotation,
+                        },
+                    ));
+                }
+                let definition_id = workspace_chart.definition;
+                let definition = state
+                    .catalog
+                    .chart_definition(definition_id)
+                    .cloned()
+                    .ok_or_else(|| not_found_for_view("ChartDefinition", definition_id))?;
+                let record_id = match definition.payload.source {
+                    ChartSource::Radix { record } => record,
+                    ChartSource::Derived { .. } => {
+                        return Err(AppError::new(
+                            AppErrorKind::ViewComputation,
+                            "Derived chart calculation remains intentionally deferred",
+                        ));
+                    }
+                };
+                let record = state
+                    .catalog
+                    .chart_record(record_id)
+                    .cloned()
+                    .ok_or_else(|| not_found_for_view("ChartRecord", record_id))?;
+                let effective =
+                    state.effective_configuration(&definition.payload.calculation, &view)?;
+                let mut effective_definition = definition;
+                effective_definition.payload.calculation = effective.calculation.value.clone();
+                let prepared = self
+                    .engine
+                    .prepare(
+                        &effective_definition,
+                        &record,
+                        &effective.displayed_points.value,
+                        &effective.aspected_points.value,
+                    )
+                    .map_err(view_computation_error)?;
+                (prepared, effective)
+            } else {
+                let draft = state
+                    .session()?
+                    .draft_charts
+                    .iter()
+                    .find(|chart| chart.instance_id == chart_instance)
+                    .ok_or_else(|| {
+                        AppError::new(
+                            AppErrorKind::ViewComputation,
+                            format!("Assigned chart {chart_instance} is not open"),
+                        )
+                    })?;
+                let effective = state.effective_configuration(&draft.draft.calculation, &view)?;
+                let prepared = self
+                    .engine
+                    .resolve(
+                        &draft.draft.record,
                         &effective.calculation.value,
                         &effective.displayed_points.value,
                         &effective.aspected_points.value,
@@ -581,92 +699,14 @@ where
                         definition: None,
                         records: Vec::new(),
                         location_display_name: draft
+                            .draft
                             .record
                             .location
                             .as_ref()
                             .map(|location| location.display_name.clone()),
                     });
-                return Ok((
-                    prepared,
-                    ViewCalculationPlan {
-                        displayed_points: effective.displayed_points.value,
-                        aspected_points: effective.aspected_points.value,
-                        aspect_set: effective.aspect_set.value,
-                        analysis: effective.analysis.value,
-                        wheel: effective.wheel.value,
-                        theme: effective.theme.value,
-                        rotation,
-                    },
-                ));
-            }
-            let definition_id = workspace_chart.definition;
-            let definition = state
-                .catalog
-                .chart_definition(definition_id)
-                .cloned()
-                .ok_or_else(|| not_found_for_view("ChartDefinition", definition_id))?;
-            let record_id = match definition.payload.source {
-                ChartSource::Radix { record } => record,
-                ChartSource::Derived { .. } => {
-                    return Err(AppError::new(
-                        AppErrorKind::ViewComputation,
-                        "Derived chart calculation remains intentionally deferred",
-                    ));
-                }
+                (prepared, effective)
             };
-            let record = state
-                .catalog
-                .chart_record(record_id)
-                .cloned()
-                .ok_or_else(|| not_found_for_view("ChartRecord", record_id))?;
-            let effective =
-                state.effective_configuration(&definition.payload.calculation, &view)?;
-            let mut effective_definition = definition;
-            effective_definition.payload.calculation = effective.calculation.value.clone();
-            let prepared = self
-                .engine
-                .prepare(
-                    &effective_definition,
-                    &record,
-                    &effective.displayed_points.value,
-                    &effective.aspected_points.value,
-                )
-                .map_err(view_computation_error)?;
-            (prepared, effective)
-        } else {
-            let draft = state
-                .session()?
-                .draft_charts
-                .iter()
-                .find(|chart| chart.instance_id == chart_instance)
-                .ok_or_else(|| {
-                    AppError::new(
-                        AppErrorKind::ViewComputation,
-                        format!("Assigned chart {chart_instance} is not open"),
-                    )
-                })?;
-            let effective = state.effective_configuration(&draft.draft.calculation, &view)?;
-            let prepared = self
-                .engine
-                .resolve(
-                    &draft.draft.record,
-                    &effective.calculation.value,
-                    &effective.displayed_points.value,
-                    &effective.aspected_points.value,
-                )
-                .map_err(view_computation_error)?
-                .with_context(SnapshotContext {
-                    definition: None,
-                    records: Vec::new(),
-                    location_display_name: draft
-                        .draft
-                        .record
-                        .location
-                        .as_ref()
-                        .map(|location| location.display_name.clone()),
-                });
-            (prepared, effective)
-        };
         Ok((
             prepared,
             ViewCalculationPlan {
@@ -736,45 +776,73 @@ where
         let mut prepared = BTreeMap::new();
         let mut plan = None;
         for (slot, instance_id) in &required {
-            let workspace_chart = session
-                .document
-                .chart_instances
-                .iter()
-                .find(|chart| chart.instance_id() == *instance_id)
-                .ok_or_else(|| {
-                    AppError::new(AppErrorKind::InvalidIntent, "Biwheel charts must be saved")
-                })?;
-            let mut definition = state
-                .catalog
-                .chart_definition(workspace_chart.definition)
-                .cloned()
-                .ok_or_else(|| not_found_for_view("ChartDefinition", workspace_chart.definition))?;
-            let record_id = match definition.payload.source {
-                ChartSource::Radix { record } => record,
-                ChartSource::Derived { .. } => {
-                    return Err(AppError::new(
-                        AppErrorKind::InvalidIntent,
-                        "Derived biwheel charts are not supported",
-                    ));
-                }
+            let (slot_prepared, effective) = if let Some(chart) =
+                session.document.working_charts.get(instance_id)
+            {
+                let effective = state.effective_configuration(&chart.calculation, &view)?;
+                let prepared = self
+                    .engine
+                    .resolve(
+                        &chart.record,
+                        &effective.calculation.value,
+                        &effective.displayed_points.value,
+                        &effective.aspected_points.value,
+                    )
+                    .map_err(view_computation_error)?
+                    .with_context(SnapshotContext {
+                        definition: None,
+                        records: Vec::new(),
+                        location_display_name: chart
+                            .record
+                            .location
+                            .as_ref()
+                            .map(|location| location.display_name.clone()),
+                    });
+                (prepared, effective)
+            } else {
+                let workspace_chart = session
+                    .document
+                    .chart_instances
+                    .iter()
+                    .find(|chart| chart.instance_id() == *instance_id)
+                    .ok_or_else(|| {
+                        AppError::new(AppErrorKind::InvalidIntent, "Biwheel charts must be saved")
+                    })?;
+                let mut definition = state
+                    .catalog
+                    .chart_definition(workspace_chart.definition)
+                    .cloned()
+                    .ok_or_else(|| {
+                        not_found_for_view("ChartDefinition", workspace_chart.definition)
+                    })?;
+                let record_id = match definition.payload.source {
+                    ChartSource::Radix { record } => record,
+                    ChartSource::Derived { .. } => {
+                        return Err(AppError::new(
+                            AppErrorKind::InvalidIntent,
+                            "Derived biwheel charts are not supported",
+                        ));
+                    }
+                };
+                let record = state
+                    .catalog
+                    .chart_record(record_id)
+                    .cloned()
+                    .ok_or_else(|| not_found_for_view("ChartRecord", record_id))?;
+                let effective =
+                    state.effective_configuration(&definition.payload.calculation, &view)?;
+                definition.payload.calculation = effective.calculation.value.clone();
+                let slot_prepared = self
+                    .engine
+                    .prepare(
+                        &definition,
+                        &record,
+                        &effective.displayed_points.value,
+                        &effective.aspected_points.value,
+                    )
+                    .map_err(view_computation_error)?;
+                (slot_prepared, effective)
             };
-            let record = state
-                .catalog
-                .chart_record(record_id)
-                .cloned()
-                .ok_or_else(|| not_found_for_view("ChartRecord", record_id))?;
-            let effective =
-                state.effective_configuration(&definition.payload.calculation, &view)?;
-            definition.payload.calculation = effective.calculation.value.clone();
-            let slot_prepared = self
-                .engine
-                .prepare(
-                    &definition,
-                    &record,
-                    &effective.displayed_points.value,
-                    &effective.aspected_points.value,
-                )
-                .map_err(view_computation_error)?;
             if plan.is_none() {
                 plan = Some(ViewCalculationPlan {
                     displayed_points: effective.displayed_points.value,
@@ -882,7 +950,14 @@ where
         }
         let multi = multi.clone();
         let mut slots = multi.prepared.keys().cloned().collect::<Vec<_>>();
-        slots.sort_by_key(|slot| i32::from(slot.as_str() != "radix"));
+        let primary_slot = multi
+            .plan
+            .wheel
+            .rings
+            .iter()
+            .find(|ring| ring.point_role == mirabile_core::PointRole::Primary)
+            .map(|ring| &ring.chart_slot);
+        slots.sort_by_key(|slot| i32::from(Some(slot) != primary_slot));
         let radix_slot = slots[0].clone();
         let comparison_slot = slots[1].clone();
         let radix = CalculationEngine::snapshot(
@@ -975,6 +1050,11 @@ where
         let scene = Scene::from_wheel(&layout).with_theme(multi.plan.theme.clone());
         let runtime = state.views.entry(view_id).or_default();
         runtime.scene = Some(scene);
+        runtime.last_slot_keys = multi
+            .prepared
+            .iter()
+            .map(|(slot, prepared)| (slot.clone(), prepared.calc_key.clone()))
+            .collect();
         runtime.semantic_calculation = multi.calculations.get(&radix_slot).cloned();
         runtime.semantic_analysis = Some(radix_analysis);
         runtime.multi = None;

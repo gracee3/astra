@@ -832,7 +832,13 @@ impl SemanticActionV1 {
             }
             AppIntent::SaveResourceDraft { kind } => Self::SaveResourceDraft { kind: *kind },
             AppIntent::CancelResourceDraft { kind } => Self::CancelResourceDraft { kind: *kind },
-            AppIntent::CreateWheelView { .. }
+            AppIntent::SetChartFavorite { .. }
+            | AppIntent::SetCompositionMode { .. }
+            | AppIntent::StepChartTime { .. }
+            | AppIntent::ChartNow { .. }
+            | AppIntent::ResetWorkingChart { .. }
+            | AppIntent::SwapChartSlots { .. }
+            | AppIntent::CreateWheelView { .. }
             | AppIntent::ApplyViewDisplay { .. }
             | AppIntent::ApplyViewDisplayPatch { .. }
             | AppIntent::StartChartDraft { .. }

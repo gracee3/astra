@@ -66,6 +66,12 @@ impl ResourceState {
 
 #[async_trait(?Send)]
 pub trait ResourceRepository {
+    async fn load_preferences(&self) -> Result<crate::LocalPreferences, RepositoryError>;
+    async fn save_preferences(
+        &self,
+        preferences: &crate::LocalPreferences,
+    ) -> Result<(), RepositoryError>;
+
     async fn create(&self, resource: CanonicalResource) -> Result<(), RepositoryError>;
 
     /// Atomically creates every resource in a non-empty local batch.
