@@ -116,6 +116,9 @@ def native_expression(address: str, operation: str, value: Any = None) -> str:
     operations = {
         "click": "native.click(); return true;",
         "focus": (
+            "const page=native.closest('[data-product-page]');"
+            "if (page?.hidden) { const name=page.dataset.productPage; "
+            "document.querySelector('[data-mirabile-address=\"product.page[page='+name+']\"]')?.click(); }"
             "const ownDisclosure=native.matches('summary') ? native.parentElement : null;"
             "for (let disclosure=native.closest('details'); disclosure; "
             "disclosure=disclosure.parentElement?.closest('details')) {"
@@ -147,7 +150,7 @@ def native_expression(address: str, operation: str, value: Any = None) -> str:
         "const control=[...document.querySelectorAll('[data-mirabile-address]')]"
         ".find(candidate => candidate.dataset.mirabileAddress === address);"
         "if (!control) throw new Error(`control not found: ${address}`);"
-        "const native=control.matches('button,input,select,textarea,summary') ? control : "
+        "const native=control.matches('button,input,select,textarea,summary,a') ? control : "
         "control.querySelector('[data-mirabile-native=\"value\"]');"
         "if (!native) throw new Error(`native control target missing: ${address}`);"
         f"{operations[operation]}"
@@ -222,6 +225,8 @@ def layout_snapshot(client: CDPClient) -> dict[str, Any]:
       return {
         viewportWidth: window.innerWidth,
         viewportHeight: window.innerHeight,
+        visiblePage: document.querySelector('[data-product-page]:not([hidden])')?.dataset.productPage ?? null,
+        focusedControl: document.activeElement?.closest('[data-mirabile-address]')?.dataset.mirabileAddress ?? null,
         documentScrollWidth: document.documentElement.scrollWidth,
         horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
         wheelPresent: Boolean(wheel),
@@ -233,9 +238,12 @@ def layout_snapshot(client: CDPClient) -> dict[str, Any]:
         wheelCentered: Boolean(wheelRect && frameRect &&
           Math.abs((wheelRect.left + wheelRect.right) / 2 - (frameRect.left + frameRect.right) / 2) <= 2),
         wheelDominant: Boolean(hostRect && wheelRect && hostRect.width >= window.innerWidth * 0.5 && wheelRect.height >= window.innerHeight * 0.55),
-        firstSurfaceIsWheel: Boolean(workstation?.firstElementChild?.classList.contains('view-host')),
+        firstSurfaceIsWheel: Boolean(host?.closest('.wheel-page') || workstation?.firstElementChild?.classList.contains('view-host')),
         titlePresent: Boolean(wheel?.querySelector('title')?.textContent?.trim()),
         descriptionPresent: Boolean(wheel?.querySelector('desc')?.textContent?.trim()),
+        sceneBackground: wheel ? getComputedStyle(wheel).backgroundColor : null,
+        zodiacBoundaryCount: wheel?.querySelectorAll('.zodiac-boundary').length ?? 0,
+        houseCuspLineCount: wheel?.querySelectorAll('.house-cusp').length ?? 0,
         zodiacCount: wheel?.querySelectorAll('[data-zodiac-sign]').length ?? 0,
         houseCount: wheel?.querySelectorAll('[data-house]').length ?? 0,
         angleCount: wheel?.querySelectorAll('[data-angle]').length ?? 0,
@@ -290,6 +298,7 @@ def perform(client: CDPClient, command: str, options: dict[str, Any]) -> Any:
         address = str(options["address"])
         address = canonical_address(get_control(client, address).get("address"))
         value = options.get("value")
+        client.evaluate(native_expression(address, "focus"))
         return client.evaluate(native_expression(address, command, value))
     if command == "key":
         address = str(options["address"])
@@ -388,6 +397,8 @@ def substitute_bindings(value: Any, bindings: dict[str, Any]) -> Any:
         return [substitute_bindings(item, bindings) for item in value]
     if isinstance(value, str):
         for name, bound in bindings.items():
+            if value == "${" + name + "}":
+                return bound
             value = value.replace("${" + name + "}", str(bound))
     return value
 
@@ -410,6 +421,11 @@ def assert_expectations(result: Any, expectations: Any, step: int) -> None:
                 raise CDPError(
                     f"scenario step {step} expectation path {path!r} was not present"
                 )
+        if isinstance(expected, dict) and "$approx" in expected:
+            from workflow_assertions import approximately, circularly_approximately
+            assertion = circularly_approximately if expected.get("circular") else approximately
+            assertion(actual, expected["$approx"], expected["tolerance"])
+            continue
         if actual != expected:
             raise CDPError(
                 f"scenario step {step} expected {path}={expected!r}; got {actual!r}"
@@ -443,6 +459,7 @@ def collect_failure_artifacts(
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser()
     root.add_argument("--port", type=int, required=True)
+    root.add_argument("--viewport", default=None)
     subcommands = root.add_subparsers(dest="command", required=True)
     for command in ("snapshot", "controls", "trace", "workflow_result", "dom", "layout", "browser_errors"):
         subcommands.add_parser(command)
@@ -483,6 +500,9 @@ def main() -> int:
     arguments = parser().parse_args()
     client = CDPClient.attach(arguments.port)
     try:
+        if arguments.viewport:
+            width, height = (int(value) for value in arguments.viewport.split("x"))
+            client.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
         client.call("Runtime.enable")
         client.call("Log.enable")
         command = arguments.command

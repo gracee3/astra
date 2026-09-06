@@ -15,6 +15,16 @@ class WorkflowAssertionsTest(unittest.TestCase):
         right = {"projection": 99, "resource_id": "b", "points": [{"x": 1, "id": "sun"}]}
         self.assertEqual(normalize_parity(left), normalize_parity(right))
 
+    def test_normalization_preserves_alias_relationships_and_order(self) -> None:
+        source = {"charts": [{"instance_id": "a", "name": "Inner"}, {"instance_id": "b", "name": "Outer"}], "slots": [{"chart": "a"}, {"chart": "b"}], "revision": 2}
+        renamed = {"charts": [{"instance_id": "x", "name": "Inner"}, {"instance_id": "y", "name": "Outer"}], "slots": [{"chart": "x"}, {"chart": "y"}], "revision": 2}
+        self.assertEqual(normalize_parity(source), normalize_parity(renamed))
+        renamed["slots"].reverse()
+        self.assertNotEqual(normalize_parity(source), normalize_parity(renamed))
+        renamed["slots"].reverse()
+        renamed["revision"] = 3
+        self.assertNotEqual(normalize_parity(source), normalize_parity(renamed))
+
 
 if __name__ == "__main__":
     unittest.main()

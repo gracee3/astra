@@ -126,6 +126,11 @@ fi
 
 database_name="mirabile-workbench-e2e-$(date +%s)-${debug_port}"
 url="http://127.0.0.1:${server_port}/?mirabileAutomation=1&database=${database_name}"
+if [[ "${MIRABILE_PRODUCT_STARTUP:-0}" == 1 ]]; then
+  url+="&fixedClock=1788609600000"
+else
+  url+="&startup=current_transits"
+fi
 setsid "${chromium_bin}" \
   --headless=new \
   --no-sandbox \
@@ -142,7 +147,7 @@ chromium_pid=$!
 rm -rf "${artifact_dir}"
 if [[ "${scenario}" == "artifact-smoke" ]]; then
   if python3 "${workspace_dir}/scripts/workbench-control.py" \
-      --port "${debug_port}" run "${scenario_file}" --artifacts "${artifact_dir}"; then
+      --port "${debug_port}" --viewport "${viewport_width}x${viewport_height}" run "${scenario_file}" --artifacts "${artifact_dir}"; then
     echo "Expected artifact-smoke scenario to fail" >&2
     exit 1
   fi
@@ -157,11 +162,11 @@ if [[ "${scenario}" == "artifact-smoke" ]]; then
 fi
 
 python3 "${workspace_dir}/scripts/workbench-control.py" \
-  --port "${debug_port}" run "${scenario_file}" --artifacts "${artifact_dir}"
+  --port "${debug_port}" --viewport "${viewport_width}x${viewport_height}" run "${scenario_file}" --artifacts "${artifact_dir}"
 
 if [[ "${mode}" == "control" || "${mode}" == "all" ]]; then
   python3 "${workspace_dir}/scripts/workbench-control.py" \
-    --port "${debug_port}" screenshot "${workspace_dir}/target/workbench-e2e-${scenario}.png"
+    --port "${debug_port}" --viewport "${viewport_width}x${viewport_height}" screenshot "${workspace_dir}/target/workbench-e2e-${scenario}.png"
 fi
 
 echo "Workbench ${mode} E2E scenario passed: ${scenario}"

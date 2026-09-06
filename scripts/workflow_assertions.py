@@ -9,11 +9,9 @@ VOLATILE_KEYS = {
     "created_at",
     "modified_at",
     "projection",
-    "revision",
     "sequence",
     "settled_projection",
     "accepted_projection",
-    "source",
 }
 IDENTITY_KEYS = {
     "active_chart",
@@ -43,16 +41,26 @@ def circularly_approximately(actual: float, expected: float, tolerance: float) -
 
 
 def normalize_parity(value: Any) -> Any:
-    """Remove generated identity/clock/trace fields and canonicalize object ordering."""
-    if isinstance(value, dict):
-        return {
-            key: normalize_parity(item)
-            for key, item in sorted(value.items())
-            if key not in VOLATILE_KEYS and key not in IDENTITY_KEYS
-        }
-    if isinstance(value, list):
-        normalized = [normalize_parity(item) for item in value]
-        if all(isinstance(item, dict) for item in normalized):
-            return sorted(normalized, key=repr)
-        return normalized
-    return value
+    """Alias generated identities consistently; preserve ownership and list ordering."""
+    import re
+    aliases: dict[str, str] = {}
+    uuid = re.compile(r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+
+    def alias(identity: str) -> str:
+        if identity not in aliases:
+            aliases[identity] = f"identity-{len(aliases) + 1}"
+        return aliases[identity]
+
+    def visit(item: Any, field: str = "") -> Any:
+        if isinstance(item, dict):
+            return {
+                alias(key) if uuid.fullmatch(key) else key: visit(child, key)
+                for key, child in sorted(item.items()) if key not in VOLATILE_KEYS
+            }
+        if isinstance(item, list):
+            return [visit(child, field) for child in item]
+        if isinstance(item, str) and (field in IDENTITY_KEYS or uuid.fullmatch(item)):
+            return alias(item)
+        return item
+
+    return visit(value)

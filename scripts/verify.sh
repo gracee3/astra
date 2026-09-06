@@ -74,6 +74,9 @@ run "${workspace_dir}/scripts/test-workbench-e2e.sh" --scenario diagnostics-cont
 run "${workspace_dir}/scripts/test-workbench-e2e.sh" --scenario professional-wheel-control --mode control --viewport 1366x768
 run "${workspace_dir}/scripts/test-workbench-e2e.sh" --scenario professional-wheel-control --mode control --viewport 1920x1080
 run "${workspace_dir}/scripts/test-workbench-e2e.sh" --scenario professional-wheel-control --mode control --viewport 800x900
+run env MIRABILE_PRODUCT_STARTUP=1 "${workspace_dir}/scripts/test-workbench-e2e.sh" --scenario product-pages-control --mode control --viewport 1920x1080
+run env MIRABILE_PRODUCT_STARTUP=1 "${workspace_dir}/scripts/test-workbench-e2e.sh" --scenario product-pages-control --mode control --viewport 1366x768
+run env MIRABILE_PRODUCT_STARTUP=1 "${workspace_dir}/scripts/test-workbench-e2e.sh" --scenario product-pages-control --mode control --viewport 800x900
 run "${workspace_dir}/scripts/test-workbench-e2e.sh" --scenario live-workflow-agent --mode semantic --viewport 1920x1080
 run "${workspace_dir}/scripts/test-workbench-e2e.sh" --scenario live-workflow-agent --mode semantic --viewport 1366x768
 run "${workspace_dir}/scripts/test-workbench-e2e.sh" --scenario live-workflow-agent --mode semantic --viewport 800x900

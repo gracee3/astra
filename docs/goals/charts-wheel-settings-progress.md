@@ -1,78 +1,72 @@
-# Charts, Wheel, and Settings implementation
+# Charts, Wheel, and Settings
 
-Target: `/home/emmy/worktrees/mirabile-live-workflow-evals`, branch
-`goal/mirabile-live-workflow-evals`, existing draft PR #4. Preserve main; do not merge.
+Implementation worktree: `/home/emmy/worktrees/mirabile-live-workflow-evals`, branch
+`goal/mirabile-live-workflow-evals`, draft PR #4. The primary checkout is preserved; do not merge.
 
-## Foundation checkpoint
+## Product implementation
 
-Implemented:
-
-- Additive serde-defaulted workspace working charts, separate from editor buffers.
-- Calculation and read-model support for captured working charts in single and biwheel views.
-- Typed time-step, captured Now, reset-to-source, atomic swap, and composition-mode actions.
-- Eleven intervals; exact second/day durations, independent civil month/year clamps, fixed offsets.
-- Saved sources remain unchanged when stepping; working snapshots round-trip with the workspace.
-- Working chart save uses the existing atomic chart-resource creation path.
-- Single mode retains outer selection; changing calculation paths invalidates prior pending publication.
-- Explicit `DevelopmentPair` startup policy and a removable personal fixture, initialized through
-  normal atomic repository creation. Existing identities and tombstones are preserved.
-- Typed repository preferences store favorites, the ten most recent distinct chart selections,
-  and the last saved/opened workspace. Startup restores a remembered workspace when present.
-  IndexedDB upgrades add a preferences store without resetting existing stores.
-- Inner ownership follows the wheel's primary role rather than a hardcoded slot-name sort.
-
-Not yet delivered:
-
-- Product page shell, slot-bound chart editor, picker, default browser policy.
-- Wheel controls, Settings consolidation, per-slot aspect membership and calculation editing.
-- Native product browser journeys, fixed-clock browser injection, responsive screenshots.
-- Final exact-commit full verification and PR completion evidence.
-
-This is an implementation checkpoint, not completion of phase 1 or the product milestone.
-The legacy browser shell and default startup remain in use until the product pages are connected.
+- The browser opens on Charts with the saved development natal chart and a captured Washington,
+  DC outer chart, or restores the remembered workspace. Page changes preserve the editor, selected
+  interval, and current view. The old cockpit, resource tools, and diagnostics are in closed
+  Developer Tools.
+- Chart cards show exact civil times, UTC/fixed offsets, locations, and saved/working status.
+  Slot-bound New/Edit previews use the real application calculation path. Cancel recovers the
+  original assignment; Save creates library resources or commits the existing editor transaction.
+  Searchable Favorites, Recent, and All Charts selections use resource IDs. New saves and selections
+  update the typed ten-entry recent list.
+- Single/Biwheel and atomic Swap retain ring roles. A remembered single-chart wheel can acquire a
+  captured outer chart without replacing its inner chart. Dormant outer selections do not calculate.
+- Wheel controls target one slot and offer all eleven intervals, backward/forward, and captured Now.
+  Stepping saved charts produces independent working variations. Month/year steps clamp independently;
+  exact durations and Now preserve the asserted UTC/fixed offset. Both slot results publish atomically.
+- Settings separate per-slot drawing from aspect membership and expose aspect enablement/orbs/layers,
+  ring and wheel markings, rotation, themes, and targeted calculation basics with capability reasons.
+  Display patches normalize legacy global and temporary visibility into effective per-slot values.
+  Combined biwheel labels are separated without moving astronomical anchors.
+- Workspace snapshots embed assigned working chart facts and calculation settings. Unfinished editor
+  buffers remain separate and block workspace Save. Reload does not advance captured times. Preferences
+  use the typed repository and additive IndexedDB upgrade; no database reset is used.
+- The removable development fixture remains in `crates/mirabile-app/src/development_fixture.rs`.
+  Initialization preserves existing resources and tombstones. Provider expansion, new calculation
+  families, and new product CLI/workflow commands remain deferred.
 
 ## Verification
 
-- `scripts/check.sh` passed for the foundation, including strict Clippy and existing contracts.
-- `cargo check -p mirabile-web --target wasm32-unknown-unknown` passed.
-- Native regressions cover repeated stepping, exact persistence, source preservation, reset,
-  unchanged inner calculation keys, development-pair XALEN calculation, single-mode retention,
-  preference recovery, recent selection ordering, and seed deletion/idempotence.
-- Full browser verification from the previous milestone remains an unresolved historical gate;
-  it must be rerun for the completed product on the final commit.
+`scripts/check.sh` covers native application/store/engine/web tests, strict Clippy, formatting,
+Python verification helpers, and diff checks. Added regressions exercise slot editor recovery,
+working and saved saves, duplicate assignment rejection, aspect membership reload, old single-wheel
+expansion, deleted favorites, atomic Worker failure, accumulated steps, and stale-result rejection.
+Existing conflict, invalid-input, professional-wheel, macro, and contract tests remain in the gates.
 
-### Browser gate follow-up
+`product-pages-control` uses an isolated IndexedDB database, injected fixed clock, WASM
+`RealApplication`, real calculation Worker, and pinned XALEN. It exercises the default pair, all
+intervals in both directions, month-end/leap-year clamping, favorites, native editor Save/Cancel,
+visibility and aspect effects, actual theme rendering, keyboard focus, swap/single/biwheel, and exact
+post-reload product/scene/semantic equality. It runs at 1920x1080, 1366x768, and 800x900. Viewport sizes
+are set through CDP device metrics rather than inferred from Chromium window decorations.
+Screenshots and manifests are retained under `target/charts-wheel-settings-verification/`.
 
-The first foundation `verify.sh` run passed native checks, WASM builds, the IndexedDB/Worker
-browser contract, smoke (both modes), new-chart (both modes), saved-chart-control, and
-workspace-lifecycle-control. Chromium then aborted in its font-data service with ENOSPC:
-`/tmp` was 99% full while `/dev/shm` had more than 7 GB free. No unrelated temporary files
-were removed. Redirecting `TMPDIR` did not resolve the Snap browser failure.
+The independent JPL J2000 reference values in `crates/mirabile-engine/tests/xalen_backend.rs` are now
+also asserted against the live browser's owned radix output. The comparison browser output is checked
+against `scripts/workflow-fixtures/comparison-oracle.json`, generated independently with pyswisseph
+2.10.3.2 / Swiss Ephemeris 2.10.03, Moshier apparent geocentric tropical positions at
+1985-07-04 13:30 UTC. Its tolerance is 0.01 degree (Moon: 0.02); reference generation does not add a
+runtime dependency. Circular assertions are connected to browser evidence. Identity normalization
+preserves aliases, relationships, source/revision provenance, and list ordering.
 
-The browser scripts now accept `MIRABILE_CHROMIUM_USE_DEV_SHM=1` to retain Chromium's normal
-shared-memory behavior instead of redirecting it to `/tmp`. This changes browser memory
-placement, not application assertions. The composition scenario then exposed an obsolete
-post-reload discard-dialog expectation. It now asserts remembered workspace identity,
-revision, clean state, and no pending switch; its initial dirty-switch coverage is retained.
-The updated composition journey passed.
+The final commit gate is `scripts/verify.sh`, including the three product viewports and preserved
+legacy browser suites. PR #4 records the exact verified head and final gate outcome. Full-gate logs
+are retained in `target/charts-wheel-settings-verification/`.
 
-Reproduce the full gate on this host with:
+## Browser infrastructure
+
+The host's `/tmp` tmpfs is full. Browser runs use this worktree's `target/browser-tmp` for isolated
+profiles and opt into the available `/dev/shm`:
 
 ```sh
-mkdir -p target/browser-tmp
 TMPDIR="$PWD/target/browser-tmp" MIRABILE_CHROMIUM_USE_DEV_SHM=1 ./scripts/verify.sh
 ```
 
-Generated logs are under `target/charts-wheel-settings-verification/`. The PR verification
-record carries the final exact-commit outcome; no full-gate success is asserted here.
-
-The shared-memory rerun passed professional-wheel control at 1366x768, 1920x1080, and
-800x900, plus the 1920x1080 live workflow. `/tmp` then reached 100% and Chromium could not
-open its profile quota database. Placing the isolated profile on the repository filesystem
-with `TMPDIR` as well as using shared memory resolved the 1366x768 live-workflow retry.
-The live-workflow reload scenario now also asserts clean remembered recovery instead of
-issuing a discard action when there is no pending switch.
-
-Browser cleanup now terminates the dedicated Chromium process group and briefly retries
-removal of its own isolated profile to avoid racing helper writes. The updated 1366x768
-live-workflow scenario and cleanup completed with exit status zero.
+Product-only focused runs additionally set `MIRABILE_PRODUCT_STARTUP=1`; legacy fixtures explicitly
+select their previous startup policy. Cleanup terminates each dedicated Chromium process group and
+removes only its own profile. Check root-disk and shared-memory headroom before the full gate.
